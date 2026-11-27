@@ -53,7 +53,7 @@ export class Props {
         list.forEach((s, i) => { im.getMatrixAt(i, m4); heads.setMatrixAt(i, m4); });
         heads.computeBoundingSphere(); S.add(heads); this.lampHeads = heads;
         // v7: warm light pool on the road under every lamp head (one instanced additive quad, works on every tier)
-        const pm = new THREE.MeshBasicMaterial({ map: game.glowTex, color: new THREE.Color(1.0, 0.62, 0.3), transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false });
+        const pm = new THREE.MeshBasicMaterial({ map: game.glowTex, color: new THREE.Color(1.0, 0.62, 0.3), transparent: true, opacity: 0.11, blending: THREE.AdditiveBlending, depthWrite: false });
         const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), pm, list.length); pools.renderOrder = 1;
         S.add(pools); this.lampPools = pools; this.headOff = new THREE.Vector3(0.5, 7, 0); this.placePools();
       }

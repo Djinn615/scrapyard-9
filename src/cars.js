@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=8';
-import { CLASSES } from './classes.js?v=8';
+import * as T from './textures.js?v=9';
+import { CLASSES } from './classes.js?v=9';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },
@@ -404,6 +404,64 @@ export function buildMercyModel(tpl, len = 5.9) {
   };
 }
 
+// v7.2: WIDOW v2: from-scratch Blender mid-engine assassin (weathered plum-black, purple spider legs, 8 eyes, hourglass),
+// baked to widow-v2.glb (33k tris). Front faces +z; wheels are wheel-{front|back}-{left|right}. Blender length ~4.63 m.
+export function buildWidowModel(tpl, len = 4.9) {
+  const wc = (o, v) => new THREE.Box3().setFromObject(o, true).getCenter(v);
+  const flip = m => { m.updateMatrixWorld(true); let fz = 0, rz = 0; m.traverse(o => { if (/^wheel-front/.test(o.name)) fz += wc(o, _w).z; if (/^wheel-back/.test(o.name)) rz += wc(o, _w).z; }); return fz < rz; };
+  const P = prepModel(tpl, len, null, flip);
+  P.root.updateMatrixWorld(true); const pb = new THREE.Box3().setFromObject(P.model, true); P.model.position.y -= pb.min.y; P.root.updateMatrixWorld(true);
+  P.box = new THREE.Box3().setFromObject(P.model, true);
+  const g = P.root, box = P.box, s = (box.max.z - box.min.z) / 4.63; // Blender metres -> game units
+  for (let i = 0; i < P.mats.length; i++) {
+    const mt = P.mats[i];
+    if (/glass/i.test(mt.name)) {
+      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0b0a10, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.62, clearcoat: 1 });
+      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng;
+    } else if (/^dec_/i.test(mt.name)) { mt.transparent = true; mt.depthWrite = false; mt.polygonOffset = true; mt.polygonOffsetFactor = -2; mt.alphaTest = 0.02; }
+    else if (/^head/i.test(mt.name)) { mt.emissive = new THREE.Color(0.9, 0.86, 1); mt.emissiveIntensity = 2.5; }
+    else if (/^eye/i.test(mt.name)) { mt.emissive = new THREE.Color(0.75, 0.35, 1); mt.emissiveIntensity = 2.2; }
+    else if (/^tail/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.04, 0.06); mt.emissiveIntensity = 2.5; }
+    else if (/^underglow/i.test(mt.name)) { mt.emissive = new THREE.Color(0.6, 0.1, 1); mt.emissiveIntensity = 1.2; }
+    else if (/^legchrome/i.test(mt.name)) { mt.emissive = new THREE.Color(0.55, 0.12, 1); mt.emissiveIntensity = 0.25; }
+    if (mt.transmission) mt.transmission = 0;
+  }
+  g.traverse(o => { if (o.isMesh) { if (/^(dec_|interior|leather|underglow)/i.test(o.material.name)) o.castShadow = false; if (/paint/i.test(o.material.name)) P.dentMeshes.push(o); } });
+  const wheels = [], wheelNodes = [], bodyMeshes = [];
+  g.traverse(o => { if (/^wheel-(front|back)-(left|right)$/.test(o.name)) wheelNodes.push(o); });
+  g.traverse(o => { if (o.isMesh) { let w = false; for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) w = true; if (!w && !/^dec_/i.test(o.material.name)) bodyMeshes.push(o); } });
+  const S = surfacer(g, bodyMeshes);
+  for (const wn of wheelNodes) {
+    const bb = new THREE.Box3().setFromObject(wn, true), wp = g.worldToLocal(bb.getCenter(new THREE.Vector3()));
+    const pivot = new THREE.Group(); pivot.position.copy(wp); g.add(pivot);
+    const spin = new THREE.Group(); pivot.add(spin); spin.attach(wn);
+    wheels.push({ pivot, spin, front: /front/.test(wn.name), r: (bb.max.y - bb.min.y) / 2 });
+  }
+  const Z1 = box.max.z, Z0 = box.min.z, H = 1.12 * s;
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8d0e8, metalness: 1, roughness: 0.15 });
+  const glowP = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.4, 3.2) });
+  const extra = [black, chrome, glowP];
+  // twin MGs low in the nose, either side of the hood valley (Blender y = -1.75)
+  const muzzles = [], gz = Z1 - 0.6 * s;
+  for (const sx of [-0.5 * s, 0.5 * s]) {
+    const gy = S.top(sx, gz, 0.9 * s) + 0.06;
+    mesh(new THREE.CapsuleGeometry(0.07, 0.34, 4, 10), black, sx, gy, gz, g).rotation.x = Math.PI / 2;
+    mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.42, 8), chrome, sx, gy, gz + 0.38, g).rotation.x = Math.PI / 2;
+    muzzles.push(new THREE.Vector3(sx, gy, gz + 0.6));
+  }
+  // slim missile pod on the engine cover, behind the canopy (Blender y = 1.25)
+  const pz = Z1 - 3.55 * s, py = S.top(0, pz, H) + 0.08;
+  mesh(new RoundedBoxGeometry(0.5, 0.14, 0.6, 3, 0.06), black, 0, py, pz, g);
+  const tube = new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12); tube.rotateX(Math.PI / 2);
+  for (const sx of [-0.12, 0.12]) mesh(tube, glowP, sx, py, pz + 0.31, g).castShadow = false;
+  const detail = mergeStatic(g);
+  return {
+    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, py + 0.05, pz + 0.4), flameMuzzle: new THREE.Vector3(0, 0.45 * s, Z1 + 0.2), detail,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: 0.98 * s, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
+  };
+}
+
 export class Car {
   constructor(game, o) {
     this.game = game; this.isPlayer = !!o.isPlayer; this.name = o.name; this.color = o.color;
@@ -418,7 +476,7 @@ export class Car {
     this.body.add(M.group); this.group.add(this.body);
     this.flat = new THREE.Group(); this.group.add(this.flat);
     game.scene.add(this.group);
-    const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 6.4), new THREE.MeshBasicMaterial({ map: game.glowTex, color: new THREE.Color(o.color).multiplyScalar(1.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 6.4), new THREE.MeshBasicMaterial({ map: game.glowTex, color: new THREE.Color(o.color).multiplyScalar(0.7), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.rotation.x = -Math.PI / 2; glow.position.y = 0.06; this.flat.add(glow); this.glow = glow;
     this.radius = this.stats.radius;
     this.pos = new THREE.Vector3(o.x, game.world.floorAt(o.x, o.z, o.y ?? 0.5), o.z);
@@ -731,7 +789,7 @@ export class Car {
       this.model.flashers[1].material.opacity = on ? 0.15 : 1;
     }
     this.glow.position.y = (W.floorAt(this.pos.x, this.pos.z, this.pos.y) - this.pos.y) + 0.06;
-    this.glow.material.opacity = this.mode === 'drive' ? 0.75 : Math.max(0, 0.75 - this.airTime * 2);
+    this.glow.material.opacity = this.mode === 'drive' ? 0.4 : Math.max(0, 0.4 - this.airTime * 1.1); // v7.2: softer under-car glow
     this.group.updateMatrixWorld(true);
   }
 

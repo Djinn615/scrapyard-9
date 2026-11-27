@@ -7,20 +7,20 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World } from './world.js?v=8';
-import { FX } from './fx.js?v=8';
-import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, STATS } from './cars.js?v=8';
-import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=8';
-import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=8';
-import { Weapons, Pickups } from './weapons.js?v=8';
-import { Props } from './props.js?v=8';
-import { HUD } from './hud.js?v=8';
-import { Audio } from './audio.js?v=8';
-import { Input } from './input.js?v=8';
-import { TouchControls } from './touch.js?v=8';
-import { TIERS, ORDER, isTouchDevice } from './quality.js?v=8';
-import * as T from './textures.js?v=8';
-import { Kit } from './kit.js?v=8';
+import { World } from './world.js?v=9';
+import { FX } from './fx.js?v=9';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, STATS } from './cars.js?v=9';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=9';
+import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=9';
+import { Weapons, Pickups } from './weapons.js?v=9';
+import { Props } from './props.js?v=9';
+import { HUD } from './hud.js?v=9';
+import { Audio } from './audio.js?v=9';
+import { Input } from './input.js?v=9';
+import { TouchControls } from './touch.js?v=9';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=9';
+import * as T from './textures.js?v=9';
+import { Kit } from './kit.js?v=9';
 
 const params = new URLSearchParams(location.search);
 // hidden capture flags (not linked anywhere in the UI): ?seed=N makes a run reproducible, ?rec=1 lets a recorder step frames,
@@ -81,11 +81,11 @@ class Game {
     r.setPixelRatio(this.pixelRatio);
     r.setSize(this.vw, this.vh);
     r.shadowMap.enabled = this.tier.shadows; r.shadowMap.type = this.tier.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.06; // v7 lighting: darker ambient, stronger key
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.45; // v7.2: brighter dusk (Josh: too dark on phone)
     r.outputColorSpace = THREE.SRGBColorSpace; r.info.autoReset = false;
 
     const scene = this.scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x2c1d36, 0.0044); // v7: deeper, moodier night haze
+    scene.fog = new THREE.FogExp2(0x46354f, 0.0034); // v7.2: lighter dusk haze
     this.camera = new THREE.PerspectiveCamera(68, this.vw / this.vh, 0.1, 950);
     this.camera.position.set(0, 12, -100);
     this.buildSky();
@@ -93,13 +93,13 @@ class Game {
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.sky.material));
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: 0x15131a }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -2; envScene.add(floor);
+    floor.material.color.set(0x2a2530); floor.rotation.x = -Math.PI / 2; floor.position.y = -2; envScene.add(floor);
     for (const [x, z, c] of [[30, 10, 0xff2a8a], [-25, -30, 0x2ae8ff], [10, -35, 0xffffff], [-35, 20, 0xffb060], [5, 40, 0xffd8a0], [40, -20, 0x8a66ff]]) {
       const pnl = new THREE.Mesh(new THREE.PlaneGeometry(14, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2), side: THREE.DoubleSide }));
       pnl.position.set(x, 8, z); pnl.lookAt(0, 0, 0); envScene.add(pnl);
     }
     scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 200).texture;
-    scene.environmentIntensity = 1.2;
+    scene.environmentIntensity = 1.45;
     this.buildLights();
     this.glowTex = T.radial('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
 
@@ -144,19 +144,19 @@ class Game {
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
       fragmentShader: `uniform vec3 sunDir; varying vec3 vDir;
         void main(){ float h = vDir.y;
-          vec3 top = vec3(0.012,0.016,0.055), mid = vec3(0.2,0.09,0.2), hor = vec3(0.85,0.36,0.2), low = vec3(0.07,0.05,0.07);
+          vec3 top = vec3(0.045,0.06,0.15), mid = vec3(0.32,0.17,0.3), hor = vec3(0.9,0.45,0.28), low = vec3(0.12,0.09,0.11);
           vec3 c = h > 0.0 ? mix(hor, mid, smoothstep(0.0, 0.18, h)) : mix(hor, low, smoothstep(0.0, -0.08, h));
           c = h > 0.12 ? mix(mid, top, smoothstep(0.12, 0.5, h)) : c;
           c += vec3(0.9,0.85,1.0) * step(0.9985, fract(sin(dot(floor(vDir*420.0), vec3(12.9898,78.233,45.164)))*43758.5453)) * smoothstep(0.15, 0.5, h) * 0.7;
           float s = max(dot(normalize(vDir), sunDir), 0.0);
-          c += vec3(1.0,0.55,0.25) * pow(s, 8.0) * 0.6 + vec3(1.6,1.0,0.6) * pow(s, 400.0) * 3.0;
+          c += vec3(1.0,0.55,0.25) * pow(s, 8.0) * 0.25 + vec3(1.6,1.0,0.6) * pow(s, 400.0) * 1.2; // v7.2: smaller sun glare
           gl_FragColor = vec4(c, 1.0); }`,
     });
     this.sky = new THREE.Mesh(geo, mat); this.sky.renderOrder = -1; this.scene.add(this.sky);
   }
   buildLights() {
     const s = this.scene;
-    s.add(this.hemi = new THREE.HemisphereLight(0x7088ff, 0x2a1e1c, 0.55)); // v7: less flat ambient -> real contrast
+    s.add(this.hemi = new THREE.HemisphereLight(0x9aa8ff, 0x6a5850, 1.9)); // v7.2: dusk ambient, lifts the shadow floor
     const sun = this.sun = new THREE.DirectionalLight(0xffc49a, 4.4);
     this.sunOffset = new THREE.Vector3(-0.55, 0.55, 0.8).normalize().multiplyScalar(120);
     sun.castShadow = true;
@@ -165,7 +165,7 @@ class Game {
     c.layers.enableAll(); // sees the world's layer-1 shadow casters as well as cars/props
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
     s.add(sun); s.add(sun.target);
-    const fill = new THREE.DirectionalLight(0x5a7cff, 0.5); fill.position.set(50, 40, -60); s.add(fill);
+    const fill = new THREE.DirectionalLight(0x8a9cff, 1.4); fill.position.set(50, 40, -60); s.add(fill);
     // neon accent lights around the plaza (high quality only)
     this.accents = [];
     for (const [x, z, col] of [[18, 0, 0xff2a8a], [-18, 0, 0x2ae8ff]]) {
@@ -173,7 +173,7 @@ class Game {
     }
     // v7: two warm streetlamp lights that follow you to the nearest lamp posts (high tier only; phones get the painted pools)
     this.lampLights = [];
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffc27a, 26, 20, 1.6); l.position.set(0, -50, 0); s.add(l); this.accents.push(l); this.lampLights.push(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffc27a, 9, 18, 1.6); l.position.set(0, -50, 0); s.add(l); this.accents.push(l); this.lampLights.push(l); }
   }
 
   buildComposer() {
@@ -182,7 +182,7 @@ class Game {
     this.composer?.dispose?.();
     this.composer = new EffectComposer(r, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(this.vw, this.vh), 0.6, 0.5, 0.9); // v7: neon + headlights glow
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(this.vw, this.vh), 0.42, 0.4, 0.95); // v7: neon + headlights glow
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.vignette = new ShaderPass(VignetteShader);
@@ -221,7 +221,7 @@ class Game {
     const get = f => new Promise(res => loader.load(f, g => res(g.scene), undefined, e => { console.warn('model load failed', f, e); res(null); }));
     const debrisNames = ['debris-door', 'debris-bumper', 'debris-plate-a', 'debris-spoiler-a', 'debris-tire'];
     // v5: Kenney CC0 kits (city/props + cars) bundled into two GLBs; CarConcept roadster (CC BY 4.0) for REAPER
-    const [cityScene, carsScene, wreckScene, roadster, mercyV2] = await Promise.all([get('assets/models/kit-city.glb?v=8'), get('assets/models/kit-cars.glb?v=8'), get('assets/models/kit-wrecks.glb?v=8'), get('assets/models/roadster.glb?v=8'), get('assets/models/mother-mercy-v2.glb?v=8')]);
+    const [cityScene, carsScene, wreckScene, roadster, mercyV2, widowV2] = await Promise.all([get('assets/models/kit-city.glb?v=9'), get('assets/models/kit-cars.glb?v=9'), get('assets/models/kit-wrecks.glb?v=9'), get('assets/models/roadster.glb?v=9'), get('assets/models/mother-mercy-v2.glb?v=9'), get('assets/models/widow-v2.glb?v=9')]);
     let K = null;
     try { if (cityScene && carsScene) K = { city: new Kit(cityScene), cars: new Kit(wreckScene || carsScene, { car: { mul: 0.3, sat: 0.22 } }) }; } catch (e) { console.warn('kit failed', e); }
     this.kit = K;
@@ -229,7 +229,8 @@ class Game {
     if (K) this.props.useKit(K, this.tierName !== 'high');
     this.roadsterTpl = roadster;
     this.carTpls = { roadster };
-    this.mercyTpl = mercyV2; // v7: Blender-built MOTHER MERCY (falls back to the Kenney SUV if it fails to load)
+    this.mercyTpl = mercyV2; this.widowTpl = widowV2; // v7.2: WIDOW v2 (falls back to the Kenney race-future)
+    // v7: Blender-built MOTHER MERCY (falls back to the Kenney SUV if it fails to load)
     if (carsScene) for (const h of carsScene.children) this.carTpls[h.name.replace('car__', '')] = h;
     const debris = debrisNames.map(n => this.carTpls[n] || null);
     const parts = [];
@@ -250,7 +251,7 @@ class Game {
     $('loading').classList.add('hidden'); $('startBtn').classList.remove('hidden');
     this.renderer.compile(this.scene, this.camera);
     if (params.has('reel')) {
-      try { const m = await import('./reels.js?v=8'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
+      try { const m = await import('./reels.js?v=9'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
     } else if (params.has('autostart')) this.start();
     window.__ready = true;
   }
@@ -263,6 +264,7 @@ class Game {
   driverModel(d, enemy) {
     const tpl = this.carTpls?.[d.car];
     if (d.model === 'mercy-v2' && this.mercyTpl) return buildMercyModel(this.mercyTpl);
+    if (d.model === 'widow-v2' && this.widowTpl) return buildWidowModel(this.widowTpl);
     if (d.car === 'roadster' || !tpl) return buildPlayerModel(this.roadsterTpl, d.trim);
     return buildDriverModel(tpl, d, DRIVER_CLASS[d.id] === 'tank' ? 5.2 : 4.8, enemy);
   }
@@ -278,12 +280,12 @@ class Game {
   addHeadlights(car) {
     const M = car.model, L = M.halfL, y0 = -car.ch + 0.05;
     this.beamTex ||= (() => { const c = document.createElement('canvas'); c.width = 64; c.height = 128; const x = c.getContext('2d');
-      const g = x.createRadialGradient(32, 0, 2, 32, 0, 128); g.addColorStop(0, 'rgba(255,240,215,0.85)'); g.addColorStop(0.5, 'rgba(255,225,180,0.3)'); g.addColorStop(1, 'rgba(255,220,170,0)');
+      const g = x.createRadialGradient(32, 0, 2, 32, 0, 128); g.addColorStop(0, 'rgba(255,240,215,0.6)'); g.addColorStop(0.5, 'rgba(255,225,180,0.18)'); g.addColorStop(1, 'rgba(255,220,170,0)');
       x.fillStyle = g; x.beginPath(); x.moveTo(26, 0); x.lineTo(38, 0); x.lineTo(64, 128); x.lineTo(0, 128); x.fill(); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 13), new THREE.MeshBasicMaterial({ map: this.beamTex, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
-    beam.rotation.x = -Math.PI / 2; beam.position.set(0, y0, L + 6.3); beam.renderOrder = 2; car.body.add(beam);
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 8.5), new THREE.MeshBasicMaterial({ map: this.beamTex, transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, fog: true }));
+    beam.rotation.x = -Math.PI / 2; beam.position.set(0, y0, L + 4.1); beam.renderOrder = 2; car.body.add(beam);
     if (this.tier.lights) {
-      const sp = new THREE.SpotLight(0xfff0d8, 50, 44, 0.42, 0.7, 1.4); sp.position.set(0, 0.3, L - 0.2); sp.target.position.set(0, -1.2, L + 14);
+      const sp = new THREE.SpotLight(0xfff0d8, 22, 32, 0.36, 0.75, 1.5); sp.position.set(0, 0.3, L - 0.2); sp.target.position.set(0, -1.2, L + 14);
       car.body.add(sp); car.body.add(sp.target); car.headSpot = sp;
     }
   }

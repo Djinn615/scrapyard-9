@@ -8,7 +8,7 @@ export class Audio {
     const ls = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
     // v7: never start silent because of a bad saved value ('' / NaN / 0 from an old slider glitch)
     const vol = (k, d) => { const v = parseFloat(ls(k)); return Number.isFinite(v) && v > 0.02 ? Math.min(1, v) : d; };
-    this.musVol = vol('sy9mus', 0.7); this.sfxVol = vol('sy9sfx', 1); this.muted = ls('sy9mute') === '1';
+    this.musVol = vol('sy9mus2', 0.85); this.sfxVol = vol('sy9sfx2', 0.55); this.muted = ls('sy9mute') === '1'; // v7.2 mix: new keys so the new defaults apply once
     // v7 iOS: Web Audio is 'ambient' by default, so the ring/silent switch mutes the whole game; ask for media playback
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     this._unlockOn();
@@ -58,7 +58,7 @@ export class Audio {
     const bus = v => { const g = c.createGain(); g.gain.value = v; g.connect(this.master); return g; };
     this.sfx = bus(this.sfxVol); this.engBus = bus(0.9 * this.sfxVol); this.ambBus = bus(0.5 * this.sfxVol);
     // music: bus -> lowpass ("intensity": muffled when nothing is near you, opens up in a fight) -> master
-    this.musBus = c.createGain(); this.musBus.gain.value = 0.5 * this.musVol; this.musLP = c.createBiquadFilter(); this.musLP.type = 'lowpass'; this.musLP.frequency.value = 20000;
+    this.musBus = c.createGain(); this.musBus.gain.value = this.musGain(); this.musLP = c.createBiquadFilter(); this.musLP.type = 'lowpass'; this.musLP.frequency.value = 20000;
     this.musBus.connect(this.musLP); this.musLP.connect(this.master);
     this.duckT = 0; this.buf = {}; this.loops = {};
     const len = c.sampleRate * 2, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
@@ -90,7 +90,7 @@ export class Audio {
     const later = ['amb_city', 'amb_scrap', 'amb_free']; // ambience beds stream in after the core set
     const get = async n => {
       try {
-        const r = await fetch(`assets/audio/${n}.mp3?v=8`); if (!r.ok) return;
+        const r = await fetch(`assets/audio/${n}.mp3?v=9`); if (!r.ok) return;
         const ab = await r.arrayBuffer(); const c = this.ctx; if (!c) return;
         this.buf[n] = await new Promise((res, rej) => { const pr = c.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
       } catch (e) { /* keep the synth fallback */ }
@@ -124,8 +124,8 @@ export class Audio {
   _pick(base, n) { return base + Math.floor(arand() * n); }
   duck(amount = 0.45, hold = 0.35) { // big hits cut through: dip music/ambience/engine, then recover
     if (!this.ctx || !this.musBus) return; const t = this.ctx.currentTime;
-    for (const [b, base] of [[this.musBus, 0.5 * this.musVol], [this.ambBus, 0.5 * this.sfxVol], [this.engBus, 0.9 * this.sfxVol]]) {
-      b.gain.cancelScheduledValues(t); b.gain.setTargetAtTime(base * amount, t, 0.02); b.gain.setTargetAtTime(base, t + hold, 0.35);
+    for (const [b, base] of [[this.musBus, this.musGain()], [this.ambBus, 0.5 * this.sfxVol], [this.engBus, 0.9 * this.sfxVol]]) {
+      b.gain.cancelScheduledValues(t); b.gain.setTargetAtTime(base * (b === this.musBus ? Math.max(0.75, amount) : amount), t, 0.02); b.gain.setTargetAtTime(base, t + hold, 0.35);
     }
   }
   // per-frame state from the game: skid 0..1, low-health 0..1, zone name, heavy car, boost on
@@ -146,9 +146,9 @@ export class Audio {
   }
   setMuted(m) { this.muted = m; try { localStorage.setItem('sy9mute', m ? '1' : '0'); } catch (e) {} if (this.master) this.master.gain.value = m ? 0 : 0.55; }
   setVolumes(mus = this.musVol, sfx = this.sfxVol) {
-    this.musVol = mus; this.sfxVol = sfx; try { localStorage.setItem('sy9mus', mus); localStorage.setItem('sy9sfx', sfx); } catch (e) {}
+    this.musVol = mus; this.sfxVol = sfx; try { localStorage.setItem('sy9mus2', mus); localStorage.setItem('sy9sfx2', sfx); } catch (e) {}
     if (!this.ctx) return; const t = this.ctx.currentTime;
-    this.musBus.gain.setTargetAtTime(0.5 * mus, t, 0.05); this.sfx.gain.setTargetAtTime(sfx, t, 0.05);
+    this.musBus.gain.setTargetAtTime(this.musGain(), t, 0.05); this.sfx.gain.setTargetAtTime(sfx, t, 0.05);
     this.engBus.gain.setTargetAtTime(0.9 * sfx, t, 0.05); this.ambBus.gain.setTargetAtTime(0.5 * sfx, t, 0.05);
   }
   // ---- music (Josh's soundtrack, assets/music): lazy per-track fetch, Opus where supported else MP3, 1.5 s crossfades
@@ -166,7 +166,7 @@ export class Audio {
     // v7: only take Opus when the browser is sure ('probably'); Safari answers 'maybe'/'' and gets the MP3
     const ext = (() => { try { return new window.Audio().canPlayType('audio/ogg; codecs=opus') === 'probably' ? 'ogg' : 'mp3'; } catch (e) { return 'mp3'; } })();
     M.loading[name] = (async () => {
-      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=8`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
+      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=9`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
       try { M.buf[name] = await get(ext); } catch (e) { try { M.buf[name] = await get('mp3'); } catch (e2) { return; } }
       const w = M.want; if (w && w.name === name && !(M.cur && M.cur.name === name)) this._musIn(name, w.loop, w.fade);
     })();
@@ -183,7 +183,8 @@ export class Audio {
     s.connect(g); g.connect(this.musBus); s.start(t); M.cur = { name, s, g };
   }
   prefetchMusic(names) { if (!this.ctx || this.offline) return; for (const n of names) this._fetchMus(n); }
-  intensity(x) { if (this.musLP) this.musLP.frequency.setTargetAtTime(900 + Math.pow(Math.max(0, Math.min(1, x)), 1.5) * 19000, this.ctx.currentTime, 0.6); }
+  musGain() { return 1.0 * this.musVol; } // v7.2: music bus 0.5 -> 1.0 x slider
+  intensity(x) { if (this.musLP) this.musLP.frequency.setTargetAtTime(6000 + Math.pow(Math.max(0, Math.min(1, x)), 1.5) * 14000, this.ctx.currentTime, 0.6); }
   engine(speed01, throttle, active) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, f = 38 + speed01 * 95 + throttle * 12;

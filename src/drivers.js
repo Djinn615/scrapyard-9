@@ -8,7 +8,8 @@ export const DRIVERS = [
     trim: 'scythe',
   },
   {
-    id: 'widow', name: 'WIDOW', car: 'race-future', color: '#c13cff', paintHex: '#3d1452',
+    id: 'widow', name: 'WIDOW', car: 'race-future', model: 'widow-v2', // v7.2: own GLB; race-future = fallback
+    color: '#c13cff', paintHex: '#3d1452',
     bio: 'Three husbands, three funerals, one very fast car.',
     special: { id: 'widow', name: 'BROOD', desc: 'Drops 3 spider mines that crawl after the nearest car', recharge: 13 },
     trim: 'widow',

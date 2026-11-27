@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as T from './textures.js?v=8';
+import * as T from './textures.js?v=9';
 
 const BULLET_SPEED = 170;
 
@@ -324,7 +324,7 @@ export class Pickups {
     // beams + rings for every pickup are two instanced draws in total (phone draw-call budget)
     const N = game.world.pickupSpots.length;
     const inst = (geo, opacity) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), N); m.frustumCulled = false; game.scene.add(m); return m; };
-    this.beams = inst(beamG, 0.11); this.rings = inst(ringG, 0.9);
+    this.beams = inst(beamG, 0.045); this.rings = inst(ringG, 0.9); // v7.2: dimmer pickup light shafts
     this._m4 = new THREE.Matrix4(); this._s3 = new THREE.Vector3(); this._p3 = new THREE.Vector3(); this._q4 = new THREE.Quaternion();
     game.world.pickupSpots.forEach((s, i) => {
       const grp = new THREE.Group(); grp.position.set(s.x, s.y, s.z);
