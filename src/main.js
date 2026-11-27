@@ -7,18 +7,19 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World } from './world.js?v=4';
-import { FX } from './fx.js?v=4';
-import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, STATS } from './cars.js?v=4';
-import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=4';
-import { Weapons, Pickups } from './weapons.js?v=4';
-import { Props } from './props.js?v=4';
-import { HUD } from './hud.js?v=4';
-import { Audio } from './audio.js?v=4';
-import { Input } from './input.js?v=4';
-import { TouchControls } from './touch.js?v=4';
-import { TIERS, ORDER, isTouchDevice } from './quality.js?v=4';
-import * as T from './textures.js?v=4';
+import { World } from './world.js?v=5';
+import { FX } from './fx.js?v=5';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, STATS } from './cars.js?v=5';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=5';
+import { Weapons, Pickups } from './weapons.js?v=5';
+import { Props } from './props.js?v=5';
+import { HUD } from './hud.js?v=5';
+import { Audio } from './audio.js?v=5';
+import { Input } from './input.js?v=5';
+import { TouchControls } from './touch.js?v=5';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=5';
+import * as T from './textures.js?v=5';
+import { Kit } from './kit.js?v=5';
 
 const params = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
@@ -206,15 +207,17 @@ class Game {
     const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
     const get = f => new Promise(res => loader.load(f, g => res(g.scene), undefined, e => { console.warn('model load failed', f, e); res(null); }));
     const debrisNames = ['debris-door', 'debris-bumper', 'debris-plate-a', 'debris-spoiler-a', 'debris-tire'];
-    const [police, truck, roadster, ...debris] = await Promise.all([
-      get('assets/models/car_police_hd.glb'), get('assets/models/car_van_hd.glb'), get('assets/models/roadster.glb'),
-      ...debrisNames.map(n => get(`assets/models/kenney/${n}.glb`)),
-    ]);
-    this.policeTpl = police; this.truckTpl = truck; this.roadsterTpl = roadster;
+    // v5: Kenney CC0 kits (city/props + cars) bundled into two GLBs; CarConcept roadster (CC BY 4.0) for REAPER
+    const [cityScene, carsScene, wreckScene, roadster] = await Promise.all([get('assets/models/kit-city.glb?v=5'), get('assets/models/kit-cars.glb?v=5'), get('assets/models/kit-wrecks.glb?v=5'), get('assets/models/roadster.glb?v=5')]);
+    let K = null;
+    try { if (cityScene && carsScene) K = { city: new Kit(cityScene), cars: new Kit(wreckScene || carsScene, { car: { mul: 0.3, sat: 0.22 } }) }; } catch (e) { console.warn('kit failed', e); }
+    this.kit = K;
+    this.world.dress(K, { lite: this.tierName !== 'high' });
+    if (K) this.props.useKit(K, this.tierName !== 'high');
+    this.roadsterTpl = roadster;
     this.carTpls = { roadster };
-    const kcars = [...new Set(DRIVERS.map(d => d.car).filter(c => c !== 'roadster'))];
-    const kt = await Promise.all(kcars.map(c => get(`assets/models/kenney/${c}.glb?v=4`)));
-    kcars.forEach((c, i) => (this.carTpls[c] = kt[i]));
+    if (carsScene) for (const h of carsScene.children) this.carTpls[h.name.replace('car__', '')] = h;
+    const debris = debrisNames.map(n => this.carTpls[n] || null);
     const parts = [];
     for (const d of debris) {
       if (!d) continue;
@@ -284,8 +287,8 @@ class Game {
     return { hp: Math.round(b.hp * D.hp), mgDmg: b.mgDmg * D.dmg, missileDmg: b.missileDmg * D.dmg, aimDot: D.aimDot, spread: D.spread };
   }
   spawnEnemy(e, spot, len) {
-    const isTruck = e.kind !== 'police', tpl = isTruck ? this.truckTpl : this.policeTpl;
-    const model = tpl ? buildEnemyModel(tpl, isTruck ? 'truck' : 'police', e.tint, len) : buildPlayerModel(null);
+    const tpl = this.carTpls?.[e.car];
+    const model = tpl ? buildDriverModel(tpl, e, len || (e.kind === 'truck' ? 5.6 : 4.8), true) : buildPlayerModel(null);
     const c = new Car(this, { ...e, model, x: spot.x, z: spot.z, heading: Math.random() * 6.28, stats: this.enemyStats(e.kind) });
     this.cars.push(c); return c;
   }
@@ -334,7 +337,8 @@ class Game {
     $('selChips').innerHTML = DRIVERS.map((x, j) => `<button class="chip${j === i ? ' on' : ''}" data-id="${x.id}" style="--c:${x.color}">${x.name}</button>`).join('');
     $('selChips').querySelectorAll('.chip').forEach(b => b.addEventListener('pointerup', e => { e.stopPropagation(); this.pickDriver(b.dataset.id); }));
   }
-  pickDriver(id) { if (id === this.driverId) return; this.driverId = id; localStorage.setItem('sy9driver', id); this.showDriver(); this.audio.play('lock'); }
+  pickDriver(id) {
+    this.selAngle = 0; if (id === this.driverId) return; this.driverId = id; localStorage.setItem('sy9driver', id); this.showDriver(); this.audio.play('lock'); }
   cycleDriver(dir) { const i = DRIVERS.findIndex(d => d.id === this.driverId); this.pickDriver(DRIVERS[(i + dir + DRIVERS.length) % DRIVERS.length].id); }
   confirmSelect() {
     $('select').classList.add('hidden');
@@ -456,8 +460,8 @@ class Game {
       cam.position.set(Math.sin(a) * 230, 115, Math.cos(a) * 230); cam.lookAt(0, 0, 0); return;
     }
     if (this.state === 'select') { // showroom orbit around your car
-      this.selAngle = (this.selAngle || 0) + dt * 0.45;
-      const a = this.selAngle + p.heading + 0.6;
+      this.selAngle = (this.selAngle || 0) + dt * 0.35;
+      const a = this.selAngle + p.heading - 0.6;
       cam.position.set(p.pos.x + Math.sin(a) * 7.5, p.pos.y + 2.4, p.pos.z + Math.cos(a) * 7.5);
       cam.lookAt(p.pos.x, p.pos.y + 0.9, p.pos.z); return;
     }

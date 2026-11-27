@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // Destructible props: instanced crates, explosive barrels, lamp posts and traffic cones.
 const TYPES = {
@@ -54,6 +55,25 @@ export class Props {
       }
     }
     this._v = new THREE.Vector3(); this._z = new THREE.Matrix4().makeScale(0, 0, 0);
+  }
+  // v5: swap the procedural prop meshes for Kenney CC0 models once the kit has loaded
+  useKit(K, lite = false) {
+    const C = K.city;
+    const spec = { crate: ['box-large', 'survival', 1.5, null], barrel: ['barrel', 'survival', 1.3, m => { m.color.setRGB(1.9, 0.42, 0.32); m.emissive = new THREE.Color(0.25, 0.02, 0); }],
+      cone: ['construction-cone', 'roads', 0.8, null], lamp: ['light-curved', 'roads', 7.2, null] };
+    for (const [type, [name, pack, h, tweak]] of Object.entries(spec)) {
+      if (lite && type === 'barrel') continue; // phones keep the cheap procedural barrel
+      const im = this.mesh[type], M = C.find(name, pack); if (!im || !M) continue;
+      const s = h / M.size.y, key = [...M.parts.keys()][0];
+      const geos = C.place(name, 0, 0, 0, 0, M.size.x * s, h, M.size.z * s, '', pack).map(([g]) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); return n; });
+      const geo = mergeGeometries(geos); geo.computeBoundingSphere();
+      const mat = C.mats['k_' + key].clone(); if (tweak) tweak(mat);
+      im.geometry.dispose(); im.geometry = geo; im.material = mat; im.computeBoundingSphere();
+      if (type === 'lamp' && this.lampHeads) { // glow quad under the end of the curved arm
+        const cz = (M.box.min.z + M.box.max.z) / 2, arm = ((-M.box.min.z > M.box.max.z ? M.box.min.z : M.box.max.z) - cz) * s;
+        this.lampHeads.geometry.dispose(); this.lampHeads.geometry = new THREE.BoxGeometry(0.45, 0.12, 0.9).translate(0, h - 0.35, arm * 0.85); this.lampHeads.computeBoundingSphere();
+      }
+    }
   }
   _k(x, z) { return Math.floor(x / CELL) + ',' + Math.floor(z / CELL); }
   near(x, z, fn) {

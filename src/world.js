@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=4';
+import * as T from './textures.js?v=5';
 
 // v3 map: 560 x 560 m city with five zones joined by boulevards (v2 was a 190 x 190 m arena).
 export const HALF = 280;                 // inner face of the boundary wall
@@ -24,7 +24,7 @@ export class World {
     this.grid = Array.from({ length: GN * GN }, () => []);
     this.pickupSpots = []; this.fireSpots = []; this.animated = []; this.propSpots = []; this.spawns = [];
     this.batches = new Map(); this.chunks = []; this.statics = {};
-    this.r = T.rng(909);
+    this.r = T.rng(909); this.dr = T.rng(4242); this.later = [];
     this.build();
     this.buildNav();
     // elevated route goals for roaming AI (freeway decks, garage levels, rooftops, warehouse & tunnel roofs)
@@ -217,6 +217,8 @@ export class World {
       this.scene.add(m); this.chunks.push(m);
       for (const x of b.geos) x.dispose();
     }
+    for (const pg of this.proxies || []) { const bb = pg.boundingBox, k = Math.floor((bb.min.x + bb.max.x) / 2 / SC) + ',' + Math.floor((bb.min.z + bb.max.z) / 2 / SC); (cast.get(k) || cast.set(k, []).get(k)).push(pg); }
+    this.proxies = [];
     const cmat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
     this.casters = [];
     for (const list of cast.values()) {
@@ -239,19 +241,23 @@ export class World {
     const S = this.scene, r = this.r;
     this.lodObjs = [];
     const rep = (t, n = 1) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(n, n); return t; };
+    // Poly Haven CC0 surfaces (assets/tex); albedo maps are sRGB, normal maps linear
+    const TL = new THREE.TextureLoader(), ph = (n, srgb = true) => { const t = TL.load(`assets/tex/${n}.jpg?v=5`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const phm = (n, opts = {}) => new THREE.MeshStandardMaterial({ map: ph(n + '_diff'), normalMap: ph(n + '_nor', false), normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.9, ...opts });
     const concrete = rep(T.concreteTexture(11, '#7a7b7e')), dark = rep(T.concreteTexture(12, '#4d4f54')), rampTex = rep(T.concreteTexture(14, '#5c5852'));
     const roofT = rep(T.concreteTexture(15, '#3e4045')), walk = rep(T.concreteTexture(16, '#8d8b86')), deckT = rep(T.concreteTexture(17, '#55575c'));
     const wins = [1, 2, 3].map(i => rep(T.windowsTexture(i)));
     const bld = wins.map((w, i) => new THREE.MeshStandardMaterial({ color: [0x1b1f27, 0x221d1c, 0x1a2024][i], roughness: 0.6, metalness: 0.35, emissive: 0xffffff, emissiveMap: w, emissiveIntensity: 0.85 }));
     this.mat = {
-      concrete: new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.92 }),
-      dark: new THREE.MeshStandardMaterial({ map: dark, roughness: 0.9 }),
-      ramp: new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.8, metalness: 0.15 }),
-      roof: new THREE.MeshStandardMaterial({ map: roofT, roughness: 0.85 }),
-      walk: new THREE.MeshStandardMaterial({ map: walk, roughness: 0.9 }),
-      deckTop: new THREE.MeshStandardMaterial({ map: deckT, roughness: 0.8 }),
-      metal: new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.45, metalness: 0.85 }),
-      rust: new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: 0.8, metalness: 0.5 }),
+      concrete: phm('painted', { color: 0x8a8c92 }),
+      dark: phm('concrete', { color: 0x55575d }),
+      ramp: phm('rust', { color: 0x9a8f86, roughness: 0.75, metalness: 0.35 }),
+      roof: phm('concrete', { color: 0x4a4c52 }),
+      walk: phm('concrete', { color: 0x9a9894 }),
+      deckTop: phm('concrete', { color: 0x6a6c70, roughness: 0.8 }),
+      barrier: phm('painted', { color: 0xc9c2b0, roughness: 0.85 }),
+      metal: phm('corrugated', { color: 0x6a6e78, roughness: 0.5, metalness: 0.75 }),
+      rust: phm('rust', { color: 0xb08a74, roughness: 0.8, metalness: 0.45 }),
       yellow: new THREE.MeshStandardMaterial({ color: 0xc89a1a, roughness: 0.55, metalness: 0.5 }),
       bld0: bld[0], bld1: bld[1], bld2: bld[2],
       paintW: new THREE.MeshStandardMaterial({ color: 0xcfcfc8, roughness: 0.75, transparent: true, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -2 }),
@@ -271,10 +277,10 @@ export class World {
 
     // ground
     const G = HALF * 2 + 20;
-    const gTex = rep(T.concreteTexture(31, '#36383d'), G / 10);
-    const nrm = T.asphaltNormal(); nrm.repeat.set(G / 6, G / 6);
+    const gTex = ph('asphalt_diff'); gTex.repeat.set(G / 9, G / 9);
+    const nrm = ph('asphalt_nor', false); nrm.repeat.set(G / 9, G / 9);
     const rough = rep(T.puddleRoughness(80, 0, -10), G / 80);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G), new THREE.MeshStandardMaterial({ map: gTex, normalMap: nrm, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, roughnessMap: rough }));
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G), new THREE.MeshStandardMaterial({ map: gTex, color: 0x77777c, normalMap: nrm, normalScale: new THREE.Vector2(0.7, 0.7), roughness: 1, roughnessMap: rough }));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; S.add(ground);
     const outer = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 1 }));
     outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; S.add(outer);
@@ -288,7 +294,7 @@ export class World {
     this.buildGarage();
     this.buildTunnel();
     this.buildSkyline();
-    this.finalize();
+    this.buildOuter();
 
     for (const s of this.pickupSpots) s.y = this.floorAt(s.x, s.z, s.ylevel === Infinity ? 99 : s.ylevel);
     for (const s of this.propSpots) s.y = this.floorAt(s.x, s.z, s.ylevel === Infinity ? 99 : s.ylevel);
@@ -364,9 +370,10 @@ export class World {
     this.spawns.push({ x: 0, z: -56, heading: 0 }, { x: -99.5, z: 58, heading: 0, player: true });
   }
 
-  building(x, z, w, d, h) {
+  building(x, z, w, d, h, flat = false) {
     const i = Math.floor(this.r() * 3);
-    this.block(x, z, w, d, h, { side: 'bld' + i, top: 'roof' }, 0, [18, 36]);
+    this.addSolid(x, z, w, d, h);
+    this.later.push(K => K && !flat ? this.kitBuilding(K.city, x, z, w, d, h) : this.box(x, h / 2, z, w, h, d, { side: 'bld' + i, top: 'roof' }, 0, [18, 36]));
     if (h > 20 && this.r() < 0.5) this.box(x, h + 0.15, z, w * 0.7, 0.3, 0.3, this.r() < 0.5 ? 'neonCyan' : 'neonPink', 0, 4, false);
   }
 
@@ -383,8 +390,8 @@ export class World {
         this.box(x + B / 2 - 1.5, 5.5, z, 3, 11, B, { side: 'bld1', top: 'roof' }, 0, [18, 36]); this.addSolid(x + B / 2 - 1.5, z, 3, B, 11);
         continue;
       }
-      if (key === '-72,127') { this.building(x, z, B, B, 9); this.addRamp(x, z + B / 2 - 3, 6, 12, 9, 11.2, 0, 1, { th: 2 }); this.pick(x + 10, z - 8, 'health'); continue; }
-      if (key === '-72,182') { this.building(x, z, B, B, 8); this.pick(x, z, 'super'); this.pick(x - 10, z + 10, 'missile'); continue; }
+      if (key === '-72,127') { this.building(x, z, B, B, 9, true); this.addRamp(x, z + B / 2 - 3, 6, 12, 9, 11.2, 0, 1, { th: 2 }); this.pick(x + 10, z - 8, 'health'); continue; }
+      if (key === '-72,182') { this.building(x, z, B, B, 8, true); this.pick(x, z, 'super'); this.pick(x - 10, z + 10, 'missile'); continue; }
       if (key === '-182,127' || key === '-127,237') { // pocket park
         this.block(x, z, 6, 6, 1.2, { side: 'concrete', top: 'walk' });
         for (let k = 0; k < 4; k++) this.prop('crate', x - 12 + r() * 24, z - 12 + r() * 24, 1);
@@ -409,6 +416,26 @@ export class World {
     // street props: lamp posts on corners, cones
     for (const x of xs) for (const z of zs) for (const sx of [-1, 1]) for (const sz of [-1, 1]) if (r() < 0.55) this.prop('lamp', x + sx * 20.5, z + sz * 20.5, 1);
     for (let k = 0; k < 14; k++) this.prop('cone', -60 - r() * 200, 98 + Math.floor(r() * 3) * 55 + (r() - 0.5) * 6);
+    // v5: burnt wrecks along the kerbs (a few still burning), dumpsters, traffic lights on corners
+    const near = (x, z, R) => this.pickupSpots.some(p => Math.hypot(p.x - x, p.z - z) < R) || this.spawns.some(p => Math.hypot(p.x - x, p.z - z) < R + 4) || [[-99.5, 58], [-154, 100], [-99, 210], [-230, 154]].some(([a, b]) => Math.hypot(x - a, z - b) < 14);
+    const cars = ['sedan', 'hatchback-sports', 'taxi', 'police', 'van', 'suv', 'delivery'];
+    for (let k = 0, n = 0; k < 80 && n < 18; k++) {
+      const x = xs[Math.floor(r() * 4)], z = zs[Math.floor(r() * 4)], sx = r() < 0.5 ? -1 : 1, along = r() < 0.5, t = (r() - 0.5) * 26;
+      const px = along ? x + t : x + sx * 23.3, pz = along ? z + sx * 23.3 : z + t;
+      if (near(px, pz, 6) || this.heightAt(px, pz) > 0.3) continue;
+      n++; const rot = (along ? 0 : Math.PI / 2) + (r() - 0.5) * 0.4;
+      this.deco(cars[n % cars.length], 'car', px, pz, rot + Math.PI / 2, 1.9, 1.5, 4.2, { kit: 'cars', fb: 'rust', fire: n % 6 === 3 && Math.hypot(px + 99.5, pz - 58) > 45 });
+    }
+    for (const x of xs) for (const z of zs) for (const sx of [-1, 1]) {
+      if (r() < 0.5) continue;
+      const px = x + sx * 19.6, pz = z + (r() - 0.5) * 20;
+      if (near(px, pz, 4) || this.heightAt(px, pz) > 0.3) continue;
+      this.deco('dumpster', 'roads', px, pz, Math.PI / 2 * sx, 1.5, 1.25, 2.1, { y: 0.22, fb: 'metal' });
+    }
+    for (const x of xs) for (const z of zs) for (const [sx, sz] of [[1, 1], [-1, -1]]) {
+      if (r() < 0.4) continue;
+      this.deco('traffic-light', 'roads', x + sx * 20.2, z + sz * 20.2, Math.atan2(sx, sz) + Math.PI, 0.5, 6.2, 1.9, { y: 0.22, solid: true, sw: 0.5, sd: 0.5, fb: null });
+    }
     // street pickups
     for (const [x, z, t] of [[-99, 99, 'ammo'], [-154, 154, 'health'], [-209, 99, 'flame'], [-209, 209, 'missile'], [-154, 262, 'turbo'], [-262, 154, 'mine'], [-99, 262, 'health'], [-262, 60, 'ammo']]) this.pick(x, z, t);
     // neon signs on tall buildings
@@ -468,7 +495,7 @@ export class World {
       this.addRamp(x + dx * 8, z + dz * 8, 16, 10, 0, 3.4, -dx, -dz, { mat: 'rust', lip: false });
     }
     // warehouse with a long ramp onto its roof
-    this.building(228, 232, 60, 40, 12);
+    this.building(228, 232, 60, 40, 12, true);
     this.addRamp(228, 192, 40, 10, 0, 12, 0, 1);
     this.pick(214, 240, 'health'); this.pick(244, 226, 'missile'); this.pick(228, 248, 'turbo');
     this.sign('JUNK KINGS', '#ffb02a', 228, 8, 211.9, 20, 5, 0, -1);
@@ -481,8 +508,13 @@ export class World {
       const x = 60 + r() * 200, z = 60 + r() * 200;
       if (this.heightAt(x, z) > 0.1 || (x > 190 && z > 200) || (z > 170 && z < 192)) continue;
       const rot = r() * 3;
-      this.block(x, z, 4.2, 2, 1.3, 'rust', rot);
-      if (r() < 0.5) this.box(x, 1.75, z, 3, 0.9, 1.7, 'rust', rot + 0.3, 4);
+      this.addSolid(x, z, 4.2, 2, 1.3, rot);
+      const top = r() < 0.5;
+      this.later.push(K => {
+        if (!K) { this.box(x, 0.65, z, 4.2, 1.3, 2, 'rust', rot); if (top) this.box(x, 1.75, z, 3, 0.9, 1.7, 'rust', rot + 0.3, 4); return; }
+        this.kitCar(K.cars, x, 0, z, rot + Math.PI / 2, 2, 1.3, 4.2);
+        if (top) this.kitCar(K.cars, x, 1.3, z, rot + 0.3 + Math.PI / 2, 1.7, 0.9, 3);
+      });
     }
     // burning barrels + explosive barrels + crates
     for (const [x, z] of [[100, 120], [150, 150], [200, 70], [80, 220], [160, 205], [240, 175]]) {
@@ -498,7 +530,10 @@ export class World {
       if ((z > 168 && z < 195) || !free(x, z, 3.2)) continue;
       n++; const rot = r() * 3, h = 2 + Math.floor(r() * 3);
       this.addSolid(x, z, 2.6, 2.0, h * 1.05, rot);
-      for (let j = 0; j < h; j++) this.box(x + (r() - 0.5) * 0.25, 0.52 + j * 1.05, z + (r() - 0.5) * 0.25, 2.5, 1.0, 1.9, crushCols[(j + n) % 4], rot + (r() - 0.5) * 0.15, 2);
+      for (let j = 0; j < h; j++) {
+        const bx = x + (r() - 0.5) * 0.25, bz = z + (r() - 0.5) * 0.25, br = rot + (r() - 0.5) * 0.15, col = crushCols[(j + n) % 4];
+        this.later.push(K => K && !(this.lite && j > 0) ? this.kitCar(K.cars, bx, 0.02 + j * 1.05, bz, br + Math.PI / 2, 1.9, 1.0, 2.5, j > 0) : this.box(bx, 0.52 + j * 1.05, bz, 2.5, 1.0, 1.9, col === 'yellow' ? 'rust' : col, br, 2));
+      }
     }
     const tyre = new THREE.CylinderGeometry(0.55, 0.55, 0.34, 12, 1, false);
     for (let k = 0, n = 0; k < 50 && n < 14; k++) {
@@ -517,12 +552,16 @@ export class World {
     }
     for (const [x, z] of [[120, 160], [190, 140], [95, 100], [230, 70], [130, 250]]) { if (this.heightAt(x, z) > 0.1) continue; this.block(x, z, 1.1, 1.1, 1.3, 'rust'); this.fireSpots.push(new THREE.Vector3(x, 1.4, z)); }
     for (const [x, z, t] of [[60, 140, 'ammo'], [130, 60, 'health'], [200, 150, 'mine'], [255, 60, 'flame'], [140, 210, 'turbo'], [60, 260, 'missile'], [262, 262, 'health']]) this.pick(x, z, t);
+    // v5: spiked junkyard fencing on the inside of the boundary walls
+    for (let t = 46; t < 274; t += 4.4) {
+      this.later.push(K => { if (!K || this.lite) return; this.kp(K.city, 'fence-fortified', t, 0, HALF - 0.35, 0, 4.4, 4.4, 0.45, '', false, 'survival'); this.kp(K.city, 'fence-fortified', HALF - 0.35, 0, t, Math.PI / 2, 4.4, 4.4, 0.45, '', false, 'survival'); });
+    }
     this.spawns.push({ x: 150, z: 160 }, { x: 240, z: 160 }, { x: 100, z: 255 });
   }
 
   buildFreeway() {
     const TOP = 8, TH = 1.2, W = 18, Z = -150, X = 160;
-    const rail = (x, z, w, d) => { this.addSolid(x, z, w, d, TOP + 1.1, 0, TOP); this.box(x, TOP + 0.55, z, w, 1.1, d, { side: 'concrete', top: 'dark' }); };
+    const rail = (x, z, w, d) => { this.addSolid(x, z, w, d, TOP + 1.1, 0, TOP); this.box(x, TOP + 0.55, z, w, 1.1, d, { side: 'barrier', top: 'dark' }, 0, [4, 1.1]); };
     // E-W deck
     this.deck(162.5, Z, 175, W, TOP, TH);
     for (const s of [-1, 1]) { rail(113, Z + s * 8.7, 76, 0.6); rail(212, Z + s * 8.7, 76, 0.6); }
@@ -552,6 +591,13 @@ export class World {
     for (let k = 0; k < 16; k++) this.prop('cone', 70 + this.r() * 190, -60 - this.r() * 200);
     for (let k = 0; k < 8; k++) this.prop('barrel', 70 + this.r() * 190, -60 - this.r() * 200);
     for (const [x, z, t, y] of [[245, Z, 'missile', 99], [X, -245, 'health', 99], [X, -78, 'ammo', 99], [120, -150, 'health', 1], [200, -150, 'mine', 1], [X, -200, 'turbo', 99], [80, -100, 'flame'], [240, -262, 'ammo'], [100, -262, 'missile'], [262, -60, 'health']]) this.pick(x, z, t, y ?? Infinity);
+    // v5: big highway signs beside the decks and burnt hulks dumped under the bridge
+    for (const [x, z, rot] of [[128, Z + 22, Math.PI / 2], [212, Z - 22, -Math.PI / 2], [X - 22, -200, 0], [X + 22, -88, Math.PI]]) this.deco('sign-highway-wide', 'roads', x, z, rot, 1.2, 12.5, 14, { solid: true, sw: 0.5, fb: null });
+    for (let k = 0, n = 0; k < 40 && n < 7; k++) {
+      const x = 75 + this.r() * 180, z = -65 - this.r() * 190;
+      if (this.heightAt(x, z) > 0.05 || this.heightAt(x + 3, z) > 0.05 || this.heightAt(x - 3, z) > 0.05 || this.pickupSpots.some(p => Math.hypot(p.x - x, p.z - z) < 7)) continue;
+      n++; this.deco(['van', 'sedan', 'police', 'taxi', 'delivery', 'suv', 'hatchback-sports'][n], 'car', x, z, this.r() * 6, 1.9, 1.45, 4.3, { kit: 'cars', fb: 'rust', fire: n === 2 || n === 5 });
+    }
     this.spawns.push({ x: 110, z: -95 }, { x: 225, z: -220 }, { x: 255, z: -40 });
   }
 
@@ -629,10 +675,87 @@ export class World {
     for (let k = 0; k < 3; k++) this.mat['sky' + k] = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.8, emissive: 0xffffff, emissiveMap: wins[k], emissiveIntensity: 0.8, fog: false });
     for (let i = 0; i < 90; i++) {
       const a = r() * Math.PI * 2, d = 340 + r() * 160;
-      const w = 22 + r() * 34, h = 50 + r() * 150;
-      const g = this.boxGeo(w, h, w, [18, 36]); g.applyMatrix4(new THREE.Matrix4().makeRotationY(r() * 3).setPosition(Math.cos(a) * d, h / 2, Math.sin(a) * d));
-      this.addGeo(g, 'sky' + (i % 3), false);
+      const w = 22 + r() * 34, h = 50 + r() * 150, rot = r() * 3, x = Math.cos(a) * d, z = Math.sin(a) * d;
+      this.later.push(K => {
+        if (K) { // distant Kenney towers (low-detail versions) with lit windows
+          const names = h > 90 ? ['low-detail-building-a', 'low-detail-building-b', 'low-detail-building-c', 'low-detail-building-d', 'low-detail-building-e', 'low-detail-building-f', 'low-detail-building-h'] : ['low-detail-building-g', 'low-detail-building-i', 'low-detail-building-j', 'low-detail-building-k', 'low-detail-building-l', 'low-detail-building-m', 'low-detail-building-wide-a', 'low-detail-building-wide-b'];
+          this.kp(K.city, names[i % names.length], x, 0, z, rot, w, h, w, 'F', false); return;
+        }
+        const g = this.boxGeo(w, h, w, [18, 36]); g.applyMatrix4(new THREE.Matrix4().makeRotationY(rot).setPosition(x, h / 2, z));
+        this.addGeo(g, 'sky' + (i % 3), false);
+      });
     }
+  }
+  // backdrop ring outside the boundary wall: industrial yards by the scrapyard/freeway, offices by downtown/garage
+  buildOuter() {
+    const r = T.rng(77), O = HALF + 6;
+    const ind = ['building-a', 'building-b', 'building-c', 'building-d', 'building-e', 'building-f', 'building-g', 'building-h', 'building-i', 'building-j', 'building-k', 'building-l', 'building-m', 'building-n', 'building-o', 'building-p', 'building-q', 'building-r', 'building-s', 'building-t'];
+    const tall = ['water-tower', 'chimney-large', 'detail-tank-large'];
+    const com = [...'abcdefghijklmn'].map(c => 'low-detail-building-' + c).concat(['low-detail-building-wide-a', 'low-detail-building-wide-b']);
+    this.later.push(K => {
+      if (!K) return;
+      const C = K.city;
+      for (let side = 0; side < 4; side++) for (let t = -HALF - 10; t < HALF + 10; t += 30 + r() * 12) {
+        const off = O + 8 + r() * 14;
+        const [x, z] = [[t, off], [off, t], [t, -off], [-off, t]][side];
+        const indZone = x > 0; // east half: scrapyard + freeway
+        const rot = [Math.PI, -Math.PI / 2, 0, Math.PI / 2][side];
+        if (indZone && this.lite) continue; // phones: skip the detailed industrial backdrop
+        if (indZone) {
+          const n = r() < 0.18 ? tall[Math.floor(r() * tall.length)] : 'ind:' + ind[Math.floor(r() * ind.length)];
+          const name = n.replace('ind:', ''), sz = C.sizeOf('industrial', name) || C.size(name), s = (n.startsWith('ind:') ? 16 : 11) + r() * 8;
+          this.kp(C, name, x, 0, z, rot, sz.x * s, sz.y * s * (n.startsWith('ind:') ? 1 : 1.3), sz.z * s, r() < 0.5 ? '' : 'B', false, n.startsWith('ind:') ? 'industrial' : null);
+        } else {
+          const name = com[Math.floor(r() * com.length)], sz = C.size(name), s = 24 + r() * 14;
+          this.kp(C, name, x, 0, z, rot, sz.x * s, sz.y * s, sz.z * s, r() < 0.6 ? '' : 'B', false, 'commercial');
+        }
+      }
+    });
+  }
+  // static decoration: collision now (so the AI nav grid sees it), Kenney visual later (box fallback)
+  deco(name, pack, x, z, rot, w, h, d, { y = 0, solid = true, fb = 'metal', variant = '', fire = false, kit = 'city', sw = w, sd = d } = {}) {
+    if (solid) this.addSolid(x, z, sw, sd, y + h, rot, y > 0.5 ? y : 0);
+    if (fire) this.fireSpots.push(new THREE.Vector3(x, y + h + 0.1, z));
+    this.later.push(K => { if (!K) return fb && this.box(x, y + h / 2, z, w, h, d, fb, rot); this.kp(K[kit], name, x, y, z, rot, w, h, d, variant, false, pack); if (solid) this.proxyCaster(x, y + h / 2, z, sw, h, sd, rot); });
+  }
+  // cheap box stand-in that only renders into the shadow map
+  proxyCaster(x, y, z, w, h, d, rot) {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed(); g.applyMatrix4(new THREE.Matrix4().makeRotationY(rot).setPosition(x, y, z));
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', g.attributes.position); pg.computeBoundingBox();
+    (this.proxies ||= []).push(pg);
+  }
+  // ---- kit helpers (visuals run in dress(), after the Kenney kit has loaded)
+  kp(kit, name, x, y, z, rot, w, h, d, variant = '', shadow = true, pack = null) {
+    for (const [g, mat] of kit.place(name, x, y, z, rot, w, h, d, variant, pack)) this.addGeo(g, mat, shadow);
+  }
+  kitBuilding(k, x, z, w, d, h) {
+    const r = this.dr, asp = h / Math.max(w, d);
+    // phones (medium/low tier) get Kenney's low-detail versions of the city blocks: about a tenth of the triangles
+    const names = this.lite ? [...'abcdefghijklmn'].map(c => 'low-detail-building-' + c).concat(['low-detail-building-wide-a', 'low-detail-building-wide-b'])
+      : [...'abcdefghijklmn'].map(c => 'building-' + c).concat([...'abcde'].map(c => 'building-skyscraper-' + c));
+    this.kitBld ||= names.filter(n => k.sizeOf('commercial', n)).map(n => { const s = k.sizeOf('commercial', n); return { n, a: s.y / Math.max(s.x, s.z), fp: s.x / s.z }; });
+    const sorted = this.kitBld.slice().sort((p, q) => Math.abs(p.a - asp) - Math.abs(q.a - asp));
+    const c = sorted[Math.floor(r() * Math.min(4, sorted.length))];
+    const swap = (c.fp > 1) !== (w / d > 1) && Math.abs(Math.log(c.fp)) > 0.15;
+    const rot = (swap ? Math.PI / 2 : 0) + (r() < 0.5 ? 0 : Math.PI);
+    this.kp(k, c.n, x, 0, z, rot, swap ? d : w, h, swap ? w : d, r() < 0.62 ? '' : 'B', false, 'commercial');
+    this.proxyCaster(x, h / 2, z, w, h, d, 0);
+  }
+  // burnt / crushed Kenney car hulk scaled into a w x h x d box (model axes: x = width, z = length)
+  kitCar(k, x, y, z, rot, w, h, d, crushed = false) {
+    const cars = ['sedan', 'hatchback-sports', 'taxi', 'police', 'van', 'suv', 'sedan-sports', 'delivery', 'suv-luxury'];
+    const n = cars[Math.floor(this.dr() * cars.length)];
+    this.kp(k, n, x, y, z, rot, w, crushed ? h : h * 1.05, d, '', false, null);
+    this.proxyCaster(x, y + h / 2, z, w * 0.9, h * 0.9, d * 0.9, rot);
+  }
+  // add the Kenney visuals (or the procedural fallback) queued during build(), then batch everything
+  dress(K, { lite = false } = {}) {
+    this.lite = lite;
+    if (lite) for (const k of ['concrete', 'dark', 'ramp', 'roof', 'walk', 'deckTop', 'metal', 'rust', 'barrier']) if (this.mat[k]) { this.mat[k].normalMap = null; this.mat[k].needsUpdate = true; } // phones: albedo-only walls
+    if (K) { Object.assign(this.mat, K.city.mats, K.cars.mats); this.mat.k_car = K.cars.mats.k_car; }
+    for (const f of this.later) f(K);
+    this.later = [];
+    this.finalize();
   }
 
   // ------------------------------------------------------------------ navigation for the AI

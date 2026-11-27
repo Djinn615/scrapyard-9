@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=4';
+import * as T from './textures.js?v=5';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },
@@ -165,41 +165,75 @@ function mergeStatic(g, keep = new Set()) {
 // ---- driver trims: attachments that give each driver a distinct silhouette ----
 function glowMat(r, g, b) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) }); }
 export function addTrim(g, trim, box, extraMats) {
-  const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, X1 = box.max.x;
+  const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, X1 = box.max.x, L = Z1 - Z0;
   const black = new THREE.MeshStandardMaterial({ color: 0x141418, metalness: 0.8, roughness: 0.35 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 1, roughness: 0.15 });
   const bone = new THREE.MeshStandardMaterial({ color: 0xe9e2cc, metalness: 0.1, roughness: 0.7 });
-  extraMats.push(black, chrome, bone);
+  const rusty = new THREE.MeshStandardMaterial({ color: 0x5b3a26, metalness: 0.6, roughness: 0.7 });
+  extraMats.push(black, chrome, bone, rusty);
   const det = []; const M = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = mesh(geo, mat, x, y, z, g); m.rotation.set(rx, ry, rz); det.push(m); return m; };
-  if (trim === 'scythe') {
-    // curved blades sweeping back from the rear wheels
-    const blade = new THREE.TorusGeometry(0.9, 0.06, 4, 16, Math.PI * 0.6); blade.scale(1, 1, 0.35);
-    for (const sx of [-1, 1]) M(blade, chrome, sx * (X1 + 0.15), 0.55, Z0 + 1.0, 0, sx * Math.PI / 2, Math.PI * 0.15);
+  const G = (mat, ...a) => { const m = M(...[a[0], mat, ...a.slice(1)]); m.castShadow = false; return m; };
+  const spike = new THREE.ConeGeometry(0.09, 0.42, 5); spike.rotateX(Math.PI / 2);
+  const spikes = (n, y, z, w, mat = chrome) => { for (let i = 0; i < n; i++) M(spike, mat, -w / 2 + (w * i) / (n - 1), y, z + 0.2); };
+  const glowBar = (mat, w, x, y, z) => G(mat, new THREE.BoxGeometry(w, 0.05, 0.05), x, y, z);
+  if (trim === 'scythe') { // REAPER: two big scythe blades sweeping back off the flanks, skull ornament, red eyes
+    const red = glowMat(5, 0.15, 0.2); extraMats.push(red);
+    const blade = new THREE.TorusGeometry(1.35, 0.075, 4, 20, Math.PI * 0.62); blade.scale(1, 1, 0.3);
+    for (const sx of [-1, 1]) { M(blade, chrome, sx * (X1 + 0.2), 0.75, Z0 + 1.3, 0, sx * Math.PI / 2, Math.PI * 0.12); M(new THREE.CylinderGeometry(0.06, 0.06, 1.0, 6), black, sx * (X1 + 0.12), 0.7, Z0 + 1.1, Math.PI / 2, 0, 0); }
+    M(new THREE.SphereGeometry(0.2, 10, 8), bone, 0, H * 0.7, Z1 - 0.55);
+    for (const sx of [-0.07, 0.07]) G(red, new THREE.SphereGeometry(0.045, 6, 4), sx, H * 0.72, Z1 - 0.38);
+    for (const sx of [-0.55, 0.55]) glowBar(red, 0.5, sx, 0.62, Z1 + 0.04);
     M(new THREE.ConeGeometry(0.12, 0.9, 6), chrome, 0, H + 0.25, Z0 + 1.2, -0.6, 0, 0);
-  } else if (trim === 'widow') {
-    const red = glowMat(4, 0.1, 0.15); extraMats.push(red);
-    const tri = new THREE.ConeGeometry(0.32, 0.45, 3); 
-    M(tri, red, 0, H + 0.02, -0.25, Math.PI / 2, 0, 0).castShadow = false; M(tri, red, 0, H + 0.02, -0.7, -Math.PI / 2, 0, 0).castShadow = false;
-    const leg = new THREE.CylinderGeometry(0.035, 0.05, 1.3, 5);
-    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) M(leg, black, sx * (X1 + 0.3), 0.75, Z0 + 1.0 + i * 1.1, 0, 0, sx * -0.9);
-  } else if (trim === 'hush') {
-    const cyan = glowMat(0.4, 2.2, 3); extraMats.push(cyan);
-    M(new RoundedBoxGeometry(1.5, 0.35, 0.18, 2, 0.06), bone, 0, 0.55, Z1 + 0.02);
-    for (let i = -3; i <= 3; i++) M(new THREE.BoxGeometry(0.03, 0.26, 0.05), black, i * 0.18, 0.55, Z1 + 0.12);
-    for (const sx of [-1, 1]) M(new THREE.BoxGeometry(0.42, 0.05, 0.05), cyan, sx * 0.45, H * 0.78, Z1 - 0.6).castShadow = false;
-  } else if (trim === 'mercy') {
-    const gold = glowMat(3, 2.1, 0.6); extraMats.push(gold);
-    M(new THREE.TorusGeometry(0.55, 0.05, 6, 24), gold, 0, H + 0.55, -0.2, Math.PI / 2, 0, 0).castShadow = false;
-    const plow = new THREE.CylinderGeometry(0.0, 1.25, 0.7, 4, 1); plow.rotateX(Math.PI / 2); plow.rotateZ(Math.PI / 4); plow.scale(1, 0.55, 1);
-    M(plow, chrome, 0, 0.45, Z1 + 0.25);
-    for (const sx of [-0.55, 0, 0.55]) { M(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 6), bone, sx, H + 0.15, Z0 + 0.6); M(new THREE.SphereGeometry(0.06, 6, 4), gold, sx, H + 0.34, Z0 + 0.6).castShadow = false; }
-  } else if (trim === 'marrow') {
-    const rib = new THREE.TorusGeometry(0.85, 0.07, 5, 14, Math.PI);
-    for (let i = 0; i < 4; i++) M(rib, bone, 0, H * 0.62, Z0 + 0.7 + i * 0.55, 0, 0, 0);
+  } else if (trim === 'widow') { // WIDOW: eight jointed spider legs, red hourglass on the roof
+    const red = glowMat(5, 0.1, 0.18), purple = glowMat(2.2, 0.4, 4); extraMats.push(red, purple);
+    const tri = new THREE.ConeGeometry(0.42, 0.6, 3);
+    G(red, tri, 0, H + 0.03, -0.32, Math.PI / 2, 0, 0); G(red, tri, 0, H + 0.03, -0.92, -Math.PI / 2, 0, 0);
+    const up = new THREE.CylinderGeometry(0.07, 0.09, 1.2, 6), dn = new THREE.CylinderGeometry(0.05, 0.07, 1.3, 6);
+    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+      const z = Z0 + 0.7 + i * (L - 1.4) / 3, rk = (i - 1.5) * 0.25;
+      M(up, black, sx * (X1 + 0.32), H * 0.85 + 0.25, z, rk, 0, sx * -1.0);
+      M(dn, black, sx * (X1 + 0.78), H * 0.45, z + rk * 0.5, rk * 0.5, 0, sx * 0.45);
+      M(new THREE.SphereGeometry(0.07, 6, 4), black, sx * (X1 + 0.66), H * 0.85 + 0.5, z);
+    }
+    for (const sx of [-1, 1]) G(purple, new THREE.BoxGeometry(0.05, 0.05, L * 0.8), sx * (X1 - 0.02), 0.22, 0);
+  } else if (trim === 'hush') { // HUSH: porcelain mask over the grille, stitched mouth, cyan eye slits, roof halo of speakers
+    const cyan = glowMat(0.4, 2.6, 3.6); extraMats.push(cyan);
+    M(new RoundedBoxGeometry(1.6, 0.6, 0.2, 3, 0.09), bone, 0, 0.62, Z1 + 0.04);
+    G(cyan, new THREE.BoxGeometry(0.42, 0.07, 0.05), -0.38, 0.78, Z1 + 0.16); G(cyan, new THREE.BoxGeometry(0.42, 0.07, 0.05), 0.38, 0.78, Z1 + 0.16);
+    M(new THREE.BoxGeometry(0.9, 0.035, 0.04), black, 0, 0.5, Z1 + 0.16);
+    for (let i = -4; i <= 4; i++) M(new THREE.BoxGeometry(0.03, 0.2, 0.04), black, i * 0.1, 0.5, Z1 + 0.17);
+    for (const sx of [-1, 1]) glowBar(cyan, 0.5, sx * 0.45, H * 0.8, Z1 - 0.6);
+    for (const sx of [-0.4, 0.4]) { M(new THREE.CylinderGeometry(0.16, 0.2, 0.3, 10), black, sx, H + 0.15, Z0 + 0.9, Math.PI / 2.4, 0, 0); G(cyan, new THREE.CircleGeometry(0.13, 10), sx, H + 0.25, Z0 + 0.78, -Math.PI / 2.4 + Math.PI, 0, 0); }
+  } else if (trim === 'mercy') { // MOTHER MERCY: raised gold halo, big cross, candles, chrome cow-catcher
+    const gold = glowMat(3.6, 2.4, 0.6), flame = glowMat(5, 2.5, 0.6); extraMats.push(gold, flame);
+    M(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), chrome, 0, H + 0.35, -0.2);
+    G(gold, new THREE.TorusGeometry(0.85, 0.07, 6, 28), 0, H + 0.78, -0.2, Math.PI / 2, 0, 0);
+    M(new THREE.BoxGeometry(0.16, 1.1, 0.12), gold, 0, H + 0.55, Z1 - 1.0).castShadow = false;
+    M(new THREE.BoxGeometry(0.62, 0.15, 0.12), gold, 0, H + 0.75, Z1 - 1.0).castShadow = false;
+    const plow = new THREE.CylinderGeometry(0.0, 1.35, 0.8, 4, 1); plow.rotateX(Math.PI / 2); plow.rotateZ(Math.PI / 4); plow.scale(1, 0.55, 1);
+    M(plow, chrome, 0, 0.45, Z1 + 0.3);
+    for (const sx of [-0.6, -0.2, 0.2, 0.6]) { M(new THREE.CylinderGeometry(0.06, 0.06, 0.34, 6), bone, sx, H + 0.17, Z0 + 0.55); G(flame, new THREE.SphereGeometry(0.07, 6, 4), sx, H + 0.39, Z0 + 0.55); }
+  } else if (trim === 'marrow') { // MARROW: rib cage over the bed, spine, skull ram, mortar tube
+    const rib = new THREE.TorusGeometry(0.95, 0.08, 5, 14, Math.PI);
+    for (let i = 0; i < 5; i++) M(rib, bone, 0, H * 0.58, Z0 + 0.55 + i * 0.5, 0, 0, 0);
+    for (let i = 0; i < 6; i++) M(new THREE.SphereGeometry(0.11, 6, 4), bone, 0, H * 0.58 + 0.95, Z0 + 0.45 + i * 0.42);
     M(new THREE.CylinderGeometry(0.22, 0.26, 1.3, 10), black, 0, H + 0.35, Z0 + 1.0, -0.7, 0, 0);
-    M(new THREE.SphereGeometry(0.38, 10, 8), bone, 0, 0.75, Z1 + 0.15);
-    const eye = glowMat(4, 0.6, 0.1); extraMats.push(eye);
-    for (const sx of [-0.14, 0.14]) M(new THREE.SphereGeometry(0.07, 6, 4), eye, sx, 0.82, Z1 + 0.46).castShadow = false;
+    M(new THREE.SphereGeometry(0.46, 12, 10), bone, 0, 0.8, Z1 + 0.18);
+    M(new THREE.BoxGeometry(0.5, 0.18, 0.3), bone, 0, 0.45, Z1 + 0.28);
+    const eye = glowMat(5, 0.7, 0.1); extraMats.push(eye);
+    for (const sx of [-0.17, 0.17]) G(eye, new THREE.SphereGeometry(0.09, 6, 4), sx, 0.88, Z1 + 0.56);
+  } else if (trim === 'goon') { // generic goons: welded spikes, a rusty plate and a spare tyre on the roof
+    spikes(5, 0.55, Z1, 1.3, rusty);
+    for (const sx of [-1, 1]) M(new THREE.BoxGeometry(0.06, 0.45, L * 0.55), rusty, sx * (X1 + 0.04), 0.65, 0);
+    M(new THREE.TorusGeometry(0.32, 0.13, 6, 12), black, 0, H + 0.1, Z0 + 0.7, Math.PI / 2, 0, 0);
+  } else if (trim === 'jugg') { // JUGGERNAUT: spiked dozer blade, armour plates, twin glowing stacks, red eyes
+    const red = glowMat(6, 0.2, 0.1), fire = glowMat(5, 1.6, 0.3); extraMats.push(red, fire);
+    const W = X1 * 2;
+    M(new THREE.BoxGeometry(W + 0.8, 1.2, 0.3), rusty, 0, 0.75, Z1 + 0.35, -0.2, 0, 0);
+    for (let i = 0; i < 7; i++) M(new THREE.ConeGeometry(0.14, 0.7, 5).rotateX(Math.PI / 2), chrome, -W / 2 - 0.2 + i * (W + 0.4) / 6, 0.75, Z1 + 0.75);
+    for (const sx of [-1, 1]) { M(new THREE.BoxGeometry(0.12, 1.0, L * 0.7), black, sx * (X1 + 0.08), H * 0.45, -0.2); for (let i = 0; i < 4; i++) M(spike, chrome, sx * (X1 + 0.3), H * 0.45, Z0 + 1 + i * (L - 2) / 3, 0, sx * Math.PI / 2, 0); }
+    for (const sx of [-0.55, 0.55]) { M(new THREE.CylinderGeometry(0.18, 0.2, 1.6, 10), black, sx, H + 0.8, Z1 - 1.6); G(fire, new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10), sx, H + 1.62, Z1 - 1.6); }
+    for (const sx of [-0.5, 0.5]) G(red, new THREE.BoxGeometry(0.4, 0.12, 0.06), sx, H * 0.62, Z1 + 0.04);
   }
   return det;
 }
@@ -230,7 +264,7 @@ export function buildDriverModel(tpl, d, len = 4.8, enemy = false) {
   P.mats.forEach(m => { m.envMapIntensity = 1.2; m.metalness = 0.45; m.roughness = 0.42; });
   g.traverse(o => { if (o.isMesh) P.dentMeshes.push(o); });
   const wheels = [], wheelNodes = [];
-  g.traverse(o => { if (/^wheel-(front|back)-(left|right)$/.test(o.name)) wheelNodes.push(o); });
+  g.traverse(o => { if (/^wheel-(front|back)-(left|right)/.test(o.name)) wheelNodes.push(o); });
   for (const wn of wheelNodes) {
     const wp = g.worldToLocal(wn.getWorldPosition(new THREE.Vector3()));
     const pivot = new THREE.Group(); pivot.position.copy(wp); g.add(pivot);

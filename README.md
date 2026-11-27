@@ -1,7 +1,31 @@
-# SCRAPYARD 9: car combat prototype (v4)
+# SCRAPYARD 9: car combat prototype (v5)
 
 A Twisted Metal-style arena car combat game that runs in the browser (three.js / WebGL), on desktop or phone.
 It's last car standing: you pick one of five drivers and face 6-8 AI cars roaming a big city map, and then the JUGGERNAUT boss.
+
+## What's new in v5 (asset overhaul)
+- **Real models instead of boxes.** The city now uses free CC0 packs from Kenney:
+  - Downtown blocks are City Kit Commercial buildings, fitted to the same footprints, so collision and AI routes are unchanged.
+  - The skyline and a backdrop ring outside the walls use City Kit Commercial low-detail towers and City Kit Industrial plants, tanks and chimneys.
+  - Props: dumpsters, traffic lights, highway signs, street lamps and cones from City Kit Roads; barrels, crates and spiked fences from Survival Kit.
+  - Burnt and crushed wrecks from Car Kit cars sit along the kerbs, under the freeway and in the scrapyard stacks. Some still burn.
+- **Dark, grimy look.** Kenney colormaps are desaturated and darkened at load, and window texels glow warm or cold at night.
+  Ground, walls, ramps and metal use Poly Haven CC0 PBR textures (asphalt, worn concrete, rust, corrugated iron, painted concrete) with normal maps.
+- **Every vehicle reads at phone size.**
+  - REAPER: big chrome scythes, a skull ornament and red eyes.
+  - WIDOW: eight jointed spider legs and a red hourglass.
+  - HUSH: a porcelain mask with a stitched mouth and cyan eyes.
+  - MOTHER MERCY: a raised gold halo, a cross, candles and a cow-catcher.
+  - MARROW: a rib cage, spine and skull ram.
+  - JUGGERNAUT: a Kenney garbage truck with a spiked dozer blade, armour, glowing stacks and red eyes.
+  - Goons are Kenney delivery, police, ambulance, tractor-shovel, taxi and van bodies with welded spikes. The old AI-generated police and van models are gone.
+- **Still phone-fast.**
+  - Models are bundled into three GLBs (meshopt-compressed city kit, simplified wrecks) and merged per material per 200 m chunk.
+  - Buildings and wrecks cast shadows from cheap box proxies.
+  - Medium and low quality use Kenney's low-detail buildings downtown.
+  - The whole game is about 7 MB.
+- Asset pipeline: `tools/buildkit.mjs` (gltf-transform + meshoptimizer) rebuilds `assets/models/kit-*.glb` from the downloaded packs.
+- Cache-busting is now `?v=5`.
 
 ## What's new in v4
 - **Five playable drivers**, each with their own car, paint, trim, stats and a recharging special weapon (☠ slot, Q / Y / touch special button):
@@ -111,14 +135,23 @@ URL options: `?diff=easy|normal|hard|twisted`, `?q=high|medium|low`, `?pr=1` cap
 - Synthesized WebAudio sound effects, so there are no audio files.
 
 ## Credits / licenses
+All third-party assets are CC0 (public domain) except REAPER's car (CC BY 4.0), the fonts (OFL) and three.js (MIT).
+- **Kenney** (https://kenney.nl), **CC0 1.0**. Licence files are in `assets/licenses/`.
+  - City Kit Commercial (buildings, skyscrapers, low-detail buildings): https://kenney.nl/assets/city-kit-commercial
+  - City Kit Industrial (factories, tanks, chimneys, water tower): https://kenney.nl/assets/city-kit-industrial
+  - City Kit Roads (street lamps, traffic lights, dumpsters, highway signs, cones, construction props): https://kenney.nl/assets/city-kit-roads
+  - Survival Kit (barrels, crates, spiked fences): https://kenney.nl/assets/survival-kit
+  - Car Kit (driver, goon and boss bodies, wrecks, flying debris): https://kenney.nl/assets/car-kit
+- **Poly Haven** (https://polyhaven.com), **CC0 1.0**. The textures were resized to 512 px or 1 k, and painted concrete was desaturated.
+  - Asphalt 02, by Rob Tuytel
+  - Concrete Floor Worn 001, by Dimitrios Savva and Rico Cilliers
+  - Rusty Metal 02, by Rob Tuytel
+  - Corrugated Iron 02, by Jenelle van Heerden and Sergej Majboroda
+  - Painted Concrete, by Dario Barresi and Dimitrios Savva
 - **REAPER's car:** "CarConcept" by Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, from the Khronos glTF-Sample-Assets
   repository (https://github.com/KhronosGroup/glTF-Sample-Assets), licensed **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/).
   **Modified:** I removed the interior, engine and logo/plate meshes, simplified the geometry, resized and recompressed the
-  textures, and added weapons in code. File: `assets/models/roadster.glb`.
-- **Driver cars and flying debris parts:** Kenney "Car Kit" (https://kenney.nl), **CC0 1.0**: `race-future`, `sedan-sports`, `suv` and `truck`
-  (repainted and given trim in code) plus the debris parts. See `assets/models/kenney/License.txt`.
-- **Enemy vehicles** `car_police_hd.glb` and `car_van_hd.glb`: from the OpenGame repo (nexu-io/opengame, Apache-2.0),
-  template `shanghai-vice`. Their metadata labels them as AI-generated (Tripo).
-- The arena, effects, UI and sounds were made procedurally in code for this project.
+  textures, and added weapons and trim in code. File: `assets/models/roadster.glb`.
+- The weapons, trims, effects, UI, containers, neon signs and sounds were made procedurally in code for this project.
 - Fonts: Russo One and Rajdhani (SIL Open Font License, see `assets/fonts`).
-- three.js: MIT (see `vendor/three/LICENSE`).
+- three.js: MIT (see `vendor/three/LICENSE`). meshoptimizer decoder: MIT.

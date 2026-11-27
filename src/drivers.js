@@ -39,13 +39,13 @@ export const DRIVERS = [
 ];
 export const driverById = id => DRIVERS.find(d => d.id === id) || DRIVERS[0];
 
-// generic goons fill out the field (existing police / van models)
+// generic goons fill out the field: Kenney Car Kit (CC0) bodies, grimy paint, welded-on spikes
 export const GOONS = [
-  { kind: 'truck', name: 'BOXCUTTER', color: '#ffb02a', fuel: 60 },
-  { kind: 'police', name: 'BADGE 13', color: '#3aa0ff' },
-  { kind: 'police', name: 'RED SIREN', color: '#ff3a4a', tint: [1, 0.42, 0.4] },
-  { kind: 'truck', name: 'BULLDOZER', color: '#7dff5a', tint: [0.6, 1, 0.5], mines: 2 },
-  { kind: 'police', name: 'NIGHTSHADE', color: '#8a66ff', tint: [0.55, 0.45, 0.95], mines: 3 },
-  { kind: 'truck', name: 'RUST BUCKET', color: '#c87a3a', tint: [0.9, 0.55, 0.35] },
+  { kind: 'truck', name: 'BOXCUTTER', color: '#ffb02a', fuel: 60, car: 'delivery', paintHex: '#a8741c', trim: 'goon' },
+  { kind: 'police', name: 'BADGE 13', color: '#3aa0ff', car: 'police', trim: 'goon' },
+  { kind: 'police', name: 'RED SIREN', color: '#ff3a4a', car: 'ambulance', paintHex: '#8a1a1a', trim: 'goon' },
+  { kind: 'truck', name: 'BULLDOZER', color: '#7dff5a', mines: 2, car: 'tractor-shovel', paintHex: '#4a6a22', trim: 'goon' },
+  { kind: 'police', name: 'NIGHTSHADE', color: '#8a66ff', mines: 3, car: 'taxi', paintHex: '#3a2a66', trim: 'goon' },
+  { kind: 'truck', name: 'RUST BUCKET', color: '#c87a3a', car: 'van', paintHex: '#7a4a26', trim: 'goon' },
 ];
-export const BOSS = { kind: 'boss', name: 'JUGGERNAUT', color: '#ff2020', tint: [0.32, 0.3, 0.3], mines: 4, supers: 1 };
+export const BOSS = { kind: 'boss', name: 'JUGGERNAUT', color: '#ff2020', mines: 4, supers: 1, car: 'garbage-truck', paintHex: '#2a2626', trim: 'jugg' };

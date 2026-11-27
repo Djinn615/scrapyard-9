@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as T from './textures.js?v=4';
+import * as T from './textures.js?v=5';
 
 const BULLET_SPEED = 170;
 
