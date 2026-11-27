@@ -20,7 +20,7 @@ export const DRIVERS = [
     trim: 'hush',
   },
   {
-    id: 'mercy', name: 'MOTHER MERCY', car: 'suv', color: '#ffd36a', paintHex: '#1b1a20',
+    id: 'mercy', name: 'MOTHER MERCY', car: 'suv', model: 'mercy-v2', color: '#ffd36a', paintHex: '#1b1a20', // v7: own GLB; suv = fallback
     bio: 'Prays for every driver she flattens. Out loud. Slowly.',
     special: { id: 'rites', name: 'LAST RITES', desc: '3 s of holy fire: invulnerable charge that burns what it hits', recharge: 16 },
     trim: 'mercy',

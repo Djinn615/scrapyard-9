@@ -7,20 +7,20 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World } from './world.js?v=6';
-import { FX } from './fx.js?v=6';
-import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, STATS } from './cars.js?v=6';
-import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=6';
-import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=6';
-import { Weapons, Pickups } from './weapons.js?v=6';
-import { Props } from './props.js?v=6';
-import { HUD } from './hud.js?v=6';
-import { Audio } from './audio.js?v=6';
-import { Input } from './input.js?v=6';
-import { TouchControls } from './touch.js?v=6';
-import { TIERS, ORDER, isTouchDevice } from './quality.js?v=6';
-import * as T from './textures.js?v=6';
-import { Kit } from './kit.js?v=6';
+import { World } from './world.js?v=7';
+import { FX } from './fx.js?v=7';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, STATS } from './cars.js?v=7';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=7';
+import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=7';
+import { Weapons, Pickups } from './weapons.js?v=7';
+import { Props } from './props.js?v=7';
+import { HUD } from './hud.js?v=7';
+import { Audio } from './audio.js?v=7';
+import { Input } from './input.js?v=7';
+import { TouchControls } from './touch.js?v=7';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=7';
+import * as T from './textures.js?v=7';
+import { Kit } from './kit.js?v=7';
 
 const params = new URLSearchParams(location.search);
 // hidden capture flags (not linked anywhere in the UI): ?seed=N makes a run reproducible, ?rec=1 lets a recorder step frames,
@@ -216,7 +216,7 @@ class Game {
     const get = f => new Promise(res => loader.load(f, g => res(g.scene), undefined, e => { console.warn('model load failed', f, e); res(null); }));
     const debrisNames = ['debris-door', 'debris-bumper', 'debris-plate-a', 'debris-spoiler-a', 'debris-tire'];
     // v5: Kenney CC0 kits (city/props + cars) bundled into two GLBs; CarConcept roadster (CC BY 4.0) for REAPER
-    const [cityScene, carsScene, wreckScene, roadster] = await Promise.all([get('assets/models/kit-city.glb?v=6'), get('assets/models/kit-cars.glb?v=6'), get('assets/models/kit-wrecks.glb?v=6'), get('assets/models/roadster.glb?v=6')]);
+    const [cityScene, carsScene, wreckScene, roadster, mercyV2] = await Promise.all([get('assets/models/kit-city.glb?v=7'), get('assets/models/kit-cars.glb?v=7'), get('assets/models/kit-wrecks.glb?v=7'), get('assets/models/roadster.glb?v=7'), get('assets/models/mother-mercy-v2.glb?v=7')]);
     let K = null;
     try { if (cityScene && carsScene) K = { city: new Kit(cityScene), cars: new Kit(wreckScene || carsScene, { car: { mul: 0.3, sat: 0.22 } }) }; } catch (e) { console.warn('kit failed', e); }
     this.kit = K;
@@ -224,6 +224,7 @@ class Game {
     if (K) this.props.useKit(K, this.tierName !== 'high');
     this.roadsterTpl = roadster;
     this.carTpls = { roadster };
+    this.mercyTpl = mercyV2; // v7: Blender-built MOTHER MERCY (falls back to the Kenney SUV if it fails to load)
     if (carsScene) for (const h of carsScene.children) this.carTpls[h.name.replace('car__', '')] = h;
     const debris = debrisNames.map(n => this.carTpls[n] || null);
     const parts = [];
@@ -244,7 +245,7 @@ class Game {
     $('loading').classList.add('hidden'); $('startBtn').classList.remove('hidden');
     this.renderer.compile(this.scene, this.camera);
     if (params.has('reel')) {
-      try { const m = await import('./reels.js?v=6'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
+      try { const m = await import('./reels.js?v=7'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
     } else if (params.has('autostart')) this.start();
     window.__ready = true;
   }
@@ -256,6 +257,7 @@ class Game {
   }
   driverModel(d, enemy) {
     const tpl = this.carTpls?.[d.car];
+    if (d.model === 'mercy-v2' && this.mercyTpl) return buildMercyModel(this.mercyTpl);
     if (d.car === 'roadster' || !tpl) return buildPlayerModel(this.roadsterTpl, d.trim);
     return buildDriverModel(tpl, d, DRIVER_CLASS[d.id] === 'tank' ? 5.2 : 4.8, enemy);
   }

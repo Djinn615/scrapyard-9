@@ -6,8 +6,31 @@ export class Audio {
   constructor() {
     this.ctx = null; this.muted = false; this.last = {};
     const ls = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-    this.musVol = +(ls('sy9mus') ?? 0.7); this.sfxVol = +(ls('sy9sfx') ?? 1); this.muted = ls('sy9mute') === '1';
+    // v7: never start silent because of a bad saved value ('' / NaN / 0 from an old slider glitch)
+    const vol = (k, d) => { const v = parseFloat(ls(k)); return Number.isFinite(v) && v > 0.02 ? Math.min(1, v) : d; };
+    this.musVol = vol('sy9mus', 0.7); this.sfxVol = vol('sy9sfx', 1); this.muted = ls('sy9mute') === '1';
+    // v7 iOS: Web Audio is 'ambient' by default, so the ring/silent switch mutes the whole game; ask for media playback
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    this._unlockOn();
     this.mus = { want: null, cur: null, buf: {}, loading: {} };
+  }
+  // v7: browsers (iOS Safari above all) only let audio start inside a real activation gesture: touchend / pointerup /
+  // click / keydown. pointerdown from a finger does NOT count, and v6 only unlocked on pointerdown, so on iPhone the
+  // context stayed suspended (and stayed 'interrupted' after a call or screen lock). Keep listening until it runs.
+  _unlockOn() {
+    if (this._unl) return; this._unl = () => this.unlock();
+    for (const ev of ['touchend', 'pointerup', 'click', 'keydown']) addEventListener(ev, this._unl, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && this.ctx && this.ctx.state !== 'running' && !this.offline) this.ctx.resume?.().catch(() => {}); });
+  }
+  unlock() {
+    if (this.offline) return;
+    if (!this.ctx) { this.init(); if (!this.ctx) return; }
+    const c = this.ctx;
+    if (c.state !== 'running') {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+      c.resume?.().catch(() => {});
+      try { const sb = c.createBufferSource(); sb.buffer = c.createBuffer(1, 1, 22050); sb.connect(c.destination); sb.start(0); } catch (e) {}
+    }
   }
   // recorder only (?rec=1): render the mix offline against the video clock instead of the speakers
   initOffline(sec, clock) {
@@ -24,7 +47,7 @@ export class Audio {
     this.ctx = null; return btoa(bin);
   }
   init(make) {
-    if (this.ctx) { if (!this.offline) this.ctx.resume(); return; }
+    if (this.ctx) { if (!this.offline) this.ctx.resume()?.catch?.(() => {}); return; }
     if (this.offline && !make) return;
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC && !make) return;
@@ -67,7 +90,7 @@ export class Audio {
     const later = ['amb_city', 'amb_scrap', 'amb_free']; // ambience beds stream in after the core set
     const get = async n => {
       try {
-        const r = await fetch(`assets/audio/${n}.mp3?v=6`); if (!r.ok) return;
+        const r = await fetch(`assets/audio/${n}.mp3?v=7`); if (!r.ok) return;
         const ab = await r.arrayBuffer(); const c = this.ctx; if (!c) return;
         this.buf[n] = await new Promise((res, rej) => { const pr = c.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
       } catch (e) { /* keep the synth fallback */ }
@@ -140,9 +163,10 @@ export class Audio {
   }
   _fetchMus(name) {
     const M = this.mus; if (M.buf[name] || M.loading[name]) return;
-    const ext = (() => { try { return new window.Audio().canPlayType('audio/ogg; codecs=opus') ? 'ogg' : 'mp3'; } catch (e) { return 'mp3'; } })();
+    // v7: only take Opus when the browser is sure ('probably'); Safari answers 'maybe'/'' and gets the MP3
+    const ext = (() => { try { return new window.Audio().canPlayType('audio/ogg; codecs=opus') === 'probably' ? 'ogg' : 'mp3'; } catch (e) { return 'mp3'; } })();
     M.loading[name] = (async () => {
-      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=6`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
+      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=7`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
       try { M.buf[name] = await get(ext); } catch (e) { try { M.buf[name] = await get('mp3'); } catch (e2) { return; } }
       const w = M.want; if (w && w.name === name && !(M.cur && M.cur.name === name)) this._musIn(name, w.loop, w.fade);
     })();

@@ -23,7 +23,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
 
 - Hidden `?autopilot=1` and `?reel=<name>` modes plus a deterministic recorder for vertical trailer and social clips (see "Capture modes" below).
 - 9:16 windows get a higher, further-back chase camera so the whole fight fits.
-- Cache-busting bumped to `?v=6`.
+- Cache-busting bumped to `?v=7`.
 
 ## What's new in v5 (asset overhaul)
 - **Real models instead of boxes.** The city now uses free CC0 packs from Kenney:
@@ -47,7 +47,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
   - Medium and low quality use Kenney's low-detail buildings downtown.
   - The whole game is about 7 MB.
 - Asset pipeline: `tools/buildkit.mjs` (gltf-transform + meshoptimizer) rebuilds `assets/models/kit-*.glb` from the downloaded packs.
-- Cache-busting is now `?v=6`.
+- Cache-busting is now `?v=7`.
 
 ## What's new in v4
 - **Five playable drivers**, each with their own car, paint, trim, stats and a recharging special weapon (☠ slot, Q / Y / touch special button):
@@ -190,6 +190,9 @@ All third-party assets are CC0 (public domain) except REAPER's car (CC BY 4.0), 
   repository (https://github.com/KhronosGroup/glTF-Sample-Assets), licensed **CC BY 4.0** (https://creativecommons.org/licenses/by/4.0/).
   **Modified:** I removed the interior, engine and logo/plate meshes, simplified the geometry, resized and recompressed the
   textures, and added weapons and trim in code. File: `assets/models/roadster.glb`.
+- **MOTHER MERCY's car (v7):** modelled from scratch in Blender for this project (body, paint, blood and grime, bull bar,
+  interior), baked to `assets/models/mother-mercy-v2.glb`. Its tyres and rims are reused from the same "CarConcept" model above
+  (Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, **CC BY 4.0**), simplified.
 - The weapons, trims, effects, UI, containers, neon signs and sounds were made procedurally in code for this project.
 - Fonts: Russo One and Rajdhani (SIL Open Font License, see `assets/fonts`).
 - three.js: MIT (see `vendor/three/LICENSE`). meshoptimizer decoder: MIT.

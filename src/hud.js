@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HALF, ZONES } from './world.js?v=6';
+import { HALF, ZONES } from './world.js?v=7';
 
 const $ = id => document.getElementById(id);
 
