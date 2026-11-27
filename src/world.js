@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=5';
+import * as T from './textures.js?v=6';
 
 // v3 map: 560 x 560 m city with five zones joined by boulevards (v2 was a 190 x 190 m arena).
 export const HALF = 280;                 // inner face of the boundary wall
@@ -242,7 +242,7 @@ export class World {
     this.lodObjs = [];
     const rep = (t, n = 1) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(n, n); return t; };
     // Poly Haven CC0 surfaces (assets/tex); albedo maps are sRGB, normal maps linear
-    const TL = new THREE.TextureLoader(), ph = (n, srgb = true) => { const t = TL.load(`assets/tex/${n}.jpg?v=5`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const TL = new THREE.TextureLoader(), ph = (n, srgb = true) => { const t = TL.load(`assets/tex/${n}.jpg?v=6`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
     const phm = (n, opts = {}) => new THREE.MeshStandardMaterial({ map: ph(n + '_diff'), normalMap: ph(n + '_nor', false), normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.9, ...opts });
     const concrete = rep(T.concreteTexture(11, '#7a7b7e')), dark = rep(T.concreteTexture(12, '#4d4f54')), rampTex = rep(T.concreteTexture(14, '#5c5852'));
     const roofT = rep(T.concreteTexture(15, '#3e4045')), walk = rep(T.concreteTexture(16, '#8d8b86')), deckT = rep(T.concreteTexture(17, '#55575c'));
@@ -295,6 +295,7 @@ export class World {
     this.buildTunnel();
     this.buildSkyline();
     this.buildOuter();
+    if (!(typeof location !== 'undefined' && location.search.includes('nov6map'))) this.buildV6(); // hidden A/B flag for metrics
 
     for (const s of this.pickupSpots) s.y = this.floorAt(s.x, s.z, s.ylevel === Infinity ? 99 : s.ylevel);
     for (const s of this.propSpots) s.y = this.floorAt(s.x, s.z, s.ylevel === Infinity ? 99 : s.ylevel);
@@ -444,6 +445,134 @@ export class World {
     this.sign('CASINO', '#ffb02a', -150.8, 20, 72, 14, 3.5, 1, 0);
     this.sign('ROOFTOP ↑', '#ffb02a', -72, 3.5, 51.9, 12, 3, 0, -1);
     this.spawns.push({ x: -154, z: 100 }, { x: -99, z: 210 }, { x: -230, z: 154 });
+  }
+
+  // ------------------------------------------------------------------ v6: finished rooftops, zone landmarks, cover & jumps
+  // facade dressing for the plain flat-roofed blocks: pilasters, floor ledges, a lit storefront band, parapets (solid, so
+  // they work as rooftop cover and keep cars on the roof), AC units. open = edges left without a parapet (jump lanes).
+  dressFlat(x, z, w, d, h, { open = [], ac = [], neon = 'neonCyan', mat = 'concrete' } = {}) {
+    const faces = [['n', 0, d / 2, w, 1], ['s', 0, -d / 2, w, 1], ['e', w / 2, 0, d, 0], ['w', -w / 2, 0, d, 0]];
+    for (const [k, ox, oz, len, alongX] of faces) {
+      const nx = alongX ? 0 : Math.sign(ox), nz = alongX ? Math.sign(oz) : 0;
+      const n = Math.max(2, Math.round(len / 7));
+      for (let i = 0; i <= n; i++) { // pilasters
+        const t = -len / 2 + (len * i) / n;
+        this.box(x + ox + nx * 0.25 + (alongX ? t : 0), h / 2, z + oz + nz * 0.25 + (alongX ? 0 : t), alongX ? 0.9 : 0.5, h, alongX ? 0.5 : 0.9, mat, 0, 4);
+      }
+      for (let y = 3.6; y < h - 1; y += 3.6) this.box(x + ox + nx * 0.2, y, z + oz + nz * 0.2, alongX ? len + 0.4 : 0.4, 0.25, alongX ? 0.4 : len + 0.4, 'dark', 0, 4, false);
+      this.box(x + ox + nx * 0.35, 3.2, z + oz + nz * 0.35, alongX ? len * 0.9 : 0.12, 0.18, alongX ? 0.12 : len * 0.9, neon, 0, 4, false); // storefront strip
+      this.box(x + ox + nx * 0.6, 2.8, z + oz + nz * 0.6, alongX ? len * 0.92 : 1.2, 0.2, alongX ? 1.2 : len * 0.92, 'metal', 0, 4, false); // awning
+      if (open.includes(k)) { this.box(x + ox - nx * 0.2, h + 0.06, z + oz - nz * 0.2, alongX ? len : 0.4, 0.12, alongX ? 0.4 : len, 'neonOrange', 0, 4, false); continue; }
+      const px = x + ox - nx * 0.3, pz = z + oz - nz * 0.3;
+      this.addSolid(px, pz, alongX ? len : 0.6, alongX ? 0.6 : len, h + 1.0, 0, h - 0.2);
+      this.box(px, h + 0.5, pz, alongX ? len : 0.6, 1.0, alongX ? 0.6 : len, { side: mat, top: 'dark' }, 0, 4);
+      this.box(px, h + 1.03, pz, alongX ? len : 0.66, 0.08, alongX ? 0.66 : len, neon, 0, 4, false);
+    }
+    for (const [ax, az, aw, ad] of ac) { // rooftop AC units / vents = cover
+      this.block(x + ax, z + az, aw, ad, h + 1.6, { side: 'metal', top: 'dark' }, 0, 2, h);
+      this.box(x + ax, h + 1.65, z + az, aw * 0.6, 0.1, ad * 0.6, 'dark', 0, 4, false);
+    }
+  }
+  // cheap readable landmark pieces
+  pylon(x, z, h, neon, rot = 0) { // tall lattice mast with neon bands and a blinking cap: visible from every zone
+    this.block(x, z, 1.4, 1.4, h, 'metal', rot);
+    for (let y = 6; y < h; y += 6) this.box(x, y, z, 2.2, 0.3, 2.2, neon, rot, 4, false);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.3, 0.2) }));
+    cap.position.set(x, h + 0.9, z); this.scene.add(cap); this.lodObjs.push(cap);
+    this.animated.push(t => { cap.visible = (t * 1.3 + x * 0.01) % 1 < 0.6; });
+  }
+  billboard(x, z, y, w, h, text, col, faceX, faceZ) { // framed billboard on two legs (legs are solid)
+    const rot = Math.atan2(faceX, faceZ);
+    const px = Math.cos(rot), pz = -Math.sin(rot);
+    const by = y + 2.6 + h / 2; // board centre: raised on the legs so cars pass under it
+    for (const s of [-1, 1]) this.block(x + px * s * w * 0.35, z + pz * s * w * 0.35, 0.6, 0.6, by + h / 2, 'metal', rot, 4, y);
+    this.box(x - faceX * 0.25, by, z - faceZ * 0.25, w + 0.8, h + 0.8, 0.35, 'dark', rot, 4);
+    this.sign(text, col, x + faceX * 0.05, by, z + faceZ * 0.05, w, h, faceX, faceZ);
+  }
+  buildV6() {
+    const r = T.rng(6060);
+    // --- DOWNTOWN rooftop run: ramp block (-72,72) -> roof A (-72,127, h9) -> kicker -> roof B (-72,182, h8)
+    this.dressFlat(-72, 127, 38, 38, 9, { open: ['n', 's'], ac: [[-13, -10, 3, 4], [13, -10, 3, 4], [-13, 6, 3, 3], [13, 6, 3, 3]], neon: 'neonCyan' });
+    this.dressFlat(-72, 182, 38, 38, 8, { open: ['s'], ac: [[-12, 12, 4, 3], [12, 12, 4, 3], [-13, -4, 3, 3], [13, -4, 3, 3]], neon: 'neonPink' });
+    // roof B: water tower landmark (legs solid, tank above car height) + billboard
+    const wx = -84, wz = 194, wy = 8;
+    for (const [a, b] of [[-1.6, -1.6], [1.6, -1.6], [-1.6, 1.6], [1.6, 1.6]]) this.block(wx + a, wz + b, 0.4, 0.4, wy + 5, 'rust', 0, 4, wy);
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 4.2, 16), this.mat.rust); tank.position.set(wx, wy + 7.1, wz); tank.castShadow = true; this.scene.add(tank);
+    const tcap = new THREE.Mesh(new THREE.ConeGeometry(2.9, 1.4, 16), this.mat.metal); tcap.position.set(wx, wy + 9.9, wz); this.scene.add(tcap);
+    const tband = new THREE.Mesh(new THREE.TorusGeometry(2.65, 0.1, 6, 32), this.mat.neonPink); tband.rotation.x = Math.PI / 2; tband.position.set(wx, wy + 6, wz); this.scene.add(tband);
+    this.lodObjs.push(tank, tcap, tband);
+    this.billboard(-60, 196, 8, 12, 4.5, 'SCRAPYARD 9', '#ff2a8a', 0, -1);
+    this.sign('JUMP →', '#ffb02a', -72, 13, 145.5, 8, 2.2, 0, -1);
+    // ramp block walls: same facade language
+    for (const sx of [-1, 1]) {
+      const px = -72 + sx * 17.5;
+      for (let zz = 56; zz <= 88; zz += 8) this.box(px + sx * 1.6, 5.5, zz, 0.5, 11, 0.9, 'concrete', 0, 4);
+      this.box(px, 11.05, 72, 3.1, 0.1, 38, 'neonCyan', 0, 4, false);
+    }
+    // --- SCRAPYARD warehouse (228,232 60x40 h12): corrugated walls, dock doors, roof skylights + cover
+    const WX = 228, WZ = 232, WW = 60, WD = 40, WH = 12;
+    for (const [ox, oz, len, alongX] of [[0, WD / 2, WW, 1], [0, -WD / 2, WW, 1], [WW / 2, 0, WD, 0], [-WW / 2, 0, WD, 0]]) {
+      const nx = alongX ? 0 : Math.sign(ox), nz = alongX ? Math.sign(oz) : 0;
+      this.box(WX + ox + nx * 0.15, WH / 2, WZ + oz + nz * 0.15, alongX ? len : 0.3, WH, alongX ? 0.3 : len, 'metal', 0, [3, 4]);
+      for (let i = 0; i <= Math.round(len / 10); i++) { const t = -len / 2 + i * len / Math.round(len / 10); this.box(WX + ox + nx * 0.4 + (alongX ? t : 0), WH / 2, WZ + oz + nz * 0.4 + (alongX ? 0 : t), alongX ? 0.6 : 0.4, WH, alongX ? 0.4 : 0.6, 'yellow', 0, 4); }
+      if (alongX && oz < 0) continue; // south face carries the ramp
+      for (const t of [-0.3, 0, 0.3]) { // roller doors with hazard frames
+        const cx = WX + ox + nx * 0.36 + (alongX ? t * len : 0), cz = WZ + oz + nz * 0.36 + (alongX ? 0 : t * len);
+        this.box(cx, 2.6, cz, alongX ? 6 : 0.1, 5.2, alongX ? 0.1 : 6, 'dark', 0, [1, 0.4]);
+        this.box(cx, 5.35, cz, alongX ? 6.6 : 0.14, 0.3, alongX ? 0.14 : 6.6, 'paintY', 0, 4, false);
+        this.box(cx + nx * 0.05, 5.8, cz + nz * 0.05, alongX ? 1.2 : 0.1, 0.25, alongX ? 0.1 : 1.2, 'neonOrange', 0, 4, false);
+      }
+    }
+    for (let i = -2; i <= 2; i++) { // sawtooth skylight strips (thin, drive-over) + roof cover blocks
+      this.box(WX + i * 11, WH + 0.06, WZ + 4, 1.4, 0.12, 22, 'lamp', 0, 4, false);
+    }
+    for (const [ax, az, aw, ad, ah] of [[-20, -8, 3, 6, 2.4], [20, -8, 3, 6, 2.4], [-8, 12, 6, 2.6, 2.6], [8, 12, 6, 2.6, 2.6], [0, 0, 2.6, 2.6, 2.2]]) this.block(WX + ax, WZ + az, aw, ad, WH + ah, { side: 'rust', top: 'dark' }, 0, 3, WH);
+    for (const [ax, az] of [[-29.6, 0], [29.6, 0], [0, 19.6]]) { const al = Math.abs(az) > 1; this.addSolid(WX + ax, WZ + az, al ? WW : 0.6, al ? 0.6 : WD, WH + 1, 0, WH - 0.2); this.box(WX + ax, WH + 0.5, WZ + az, al ? WW : 0.6, 1, al ? 0.6 : WD, { side: 'yellow', top: 'dark' }, 0, 4); }
+    this.pylon(258, 258, 34, 'neonOrange');
+    // --- SCRAPYARD landmark: the CRUSHER (big press on legs over a pit of flattened cars) at the yard centre
+    {
+      const cx = 150, cz = 112;
+      for (const [a, b] of [[-5, -5.6], [5, -5.6], [-5, 5.6], [5, 5.6]]) this.block(cx + a, cz + b, 1.4, 1.4, 14, 'yellow');
+      this.box(cx, 14.6, cz, 12, 1.4, 12.6, 'yellow'); this.box(cx, 11.2, cz, 8, 3.4, 6.5, { side: 'rust', top: 'dark' });
+      this.box(cx, 13.3, cz, 1, 2.6, 1, 'metal');
+      this.box(cx, 9.4, cz + 3.3, 7.6, 0.2, 0.1, 'neonOrange', 0, 4, false); this.box(cx, 9.4, cz - 3.3, 7.6, 0.2, 0.1, 'neonOrange', 0, 4, false);
+      this.addRamp(cx - 12, cz, 10, 7, 0, 2.4, 1, 0, { mat: 'rust' }); this.addRamp(cx + 12, cz, 10, 7, 0, 2.4, -1, 0, { mat: 'rust' }); // jump the pit under the press
+      this.sign('CRUSHER', '#ffb02a', cx, 17, cz - 5.3, 10, 2.6, 0, -1);
+      this.pick(cx, cz, 'super');
+    }
+    // --- FREEWAY: toll-plaza cover line on the open ground + a billboard tower
+    for (let i = 0; i < 4; i++) { const x = 92 + i * 9; this.block(x, -232, 2.4, 5, 3, { side: 'concrete', top: 'neonPink' }); this.box(x, 3.6, -232, 3.6, 0.3, 7, 'metal'); }
+    this.billboard(250, -60, 0, 14, 5, 'FREEWAY 9', '#ff3a8a', -1, 0);
+    this.pylon(258, -258, 36, 'neonPink');
+    // --- PARKING GARAGE zone: big 'P' pylon at the entrance corner
+    this.pylon(-58, -58, 30, 'neonPurple');
+    this.sign('P', '#b066ff', -58, 32, -56.4, 4, 4, 0, 1);
+    this.pylon(-258, 258, 32, 'neonCyan');
+    // --- cover clusters + kicker jumps on wide-open ground (scrapyard / freeway / garage-zone yards; never downtown streets or roads)
+    const clear = (x, z, R) => {
+      if (Math.abs(x) < 18 || Math.abs(z) < 18 || Math.abs(x) > 250 || Math.abs(z) > 250) return false;
+      for (let a = 0; a < 8; a++) for (const rr of [0, R * 0.5, R]) if (this.heightAt(x + Math.cos(a) * rr, z + Math.sin(a) * rr) > 0.05) return false;
+      return !this.pickupSpots.some(p => Math.hypot(p.x - x, p.z - z) < 8) && !this.spawns.some(p => Math.hypot(p.x - x, p.z - z) < 14);
+    };
+    let nc = 0, nj = 0;
+    const noCover = typeof location !== 'undefined' && location.search.includes('nocover'); // hidden A/B flag
+    for (const Z of (noCover ? [] : ZONES)) {
+      if (Z.name === 'DOWNTOWN' || Z.name === 'PLAZA' || Z.name === 'TUNNEL') continue;
+      for (let x = Z.x0 + 20; x < Z.x1 - 10; x += 26) for (let z = Z.z0 + 20; z < Z.z1 - 10; z += 26) {
+        const jx = x + (r() - 0.5) * 8, jz = z + (r() - 0.5) * 8;
+        if (!clear(jx, jz, 13)) continue;
+        const rot = r() * Math.PI;
+        if (r() < 0.32 && nj < 9) { // low kicker: speed + air, drives fine for AI
+          nj++; this.addRamp(jx, jz, 7, 5, 0, 1.8, Math.cos(rot), Math.sin(rot), { mat: 'rust' });
+        } else if (nc < 22) { // L of jersey barriers = cover from MG fire
+          nc++; const c = Math.cos(rot), s = Math.sin(rot);
+          this.block(jx, jz, 6, 0.9, 1.15, { side: 'barrier', top: 'concrete' }, rot, [4, 1.1]);
+          this.block(jx + c * 3 - s * 2.4, jz - s * 3 - c * 2.4, 0.9, 4, 1.15, { side: 'barrier', top: 'concrete' }, rot, [4, 1.1]);
+          this.box(jx, 1.2, jz, 5.6, 0.06, 0.1, 'neonOrange', rot, 4, false);
+        }
+      }
+    }
+    this.v6stats = { cover: nc, kickers: nj };
   }
 
   container(x, z, rot, stack, col, label) {

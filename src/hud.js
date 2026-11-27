@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HALF, ZONES } from './world.js?v=5';
+import { HALF, ZONES } from './world.js?v=6';
 
 const $ = id => document.getElementById(id);
 
@@ -8,7 +8,7 @@ export class HUD {
     this.game = game;
     this.el = {
       hud: $('hud'), hp: $('hpFill'), hpGhost: $('hpGhost'), hpText: $('hpText'), turbo: $('turboFill'),
-      mg: $('mgCount'), missiles: $('msCount'), msPips: $('msPips'), enemies: $('enemyCount'), timer: $('timer'),
+      mg: $('mgCount'), missiles: $('msCount'), msPips: $('msPips'), enemies: $('enemyCount'), timer: $('timer'), score: $('scoreVal'), combo: $('comboVal'), hit: $('hitmark'),
       feed: $('feed'), toast: $('toasts'), vignette: $('vignette'), lock: $('lock'), tags: $('tags'),
       big: $('bigText'), speed: $('speed'), map: $('minimap'), spName: $('spName'), spCount: $('spCount'), zone: $('zoneName'), bigmap: $('bigmap'),
     };
@@ -32,6 +32,8 @@ export class HUD {
     this.el.feed.prepend(d); setTimeout(() => d.classList.add('out'), 4500); setTimeout(() => d.remove(), 5200);
     while (this.el.feed.children.length > 5) this.el.feed.lastChild.remove();
   }
+  pop(text) { const e = document.createElement('div'); e.className = 'scorePop'; e.textContent = text; $('hud').appendChild(e); setTimeout(() => e.remove(), 1300); }
+  hitMark() { const h = this.el.hit; if (!h) return; h.classList.remove('on'); void h.offsetWidth; h.classList.add('on'); this.game.audio.play('hit', 0.5); }
   big(text, cls = '', ms = 900) {
     const b = this.el.big; b.textContent = text; b.className = 'show ' + cls;
     clearTimeout(this._bt); if (ms) this._bt = setTimeout(() => (b.className = ''), ms);
@@ -59,7 +61,8 @@ export class HUD {
     if (zn !== this._zn) { this._zn = zn; this.el.zone.textContent = zn; this.el.zone.style.color = z ? z.col : '#cfd8e0'; if (this._znInit) this.toast(zn, z ? z.col : '#cfd8e0'); this._znInit = true; }
     if (g.mapOpen) this.drawBigMap();
     const alive = g.cars.filter(c => !c.isPlayer && c.alive).length;
-    this.el.enemies.textContent = alive;
+    this.el.enemies.textContent = g.waves ? `${Math.min(g.wave + 1, g.waves.length)}/${g.waves.length} · ${alive}` : alive;
+    if (this.el.score) { this.el.score.textContent = g.score || 0; this.el.combo.textContent = g.combo > 1 ? `x${g.combo}` : ''; this.el.combo.style.opacity = g.comboT > 0 ? Math.min(1, g.comboT) : 0; }
     const t = Math.max(0, g.time); this.el.timer.textContent = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
     this.el.speed.textContent = Math.round(Math.abs(p.vfCached || 0) * 3.6);
     this.hurtA = Math.max(0, this.hurtA - dt * 1.5);

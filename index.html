@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05060a">
 <title>SCRAPYARD 9 — Car Combat</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -18,10 +18,12 @@
 <div id="lock"></div>
 <div id="hud" class="hidden">
   <div id="topbar">
-    <div class="pill"><span class="lbl">ENEMIES</span><span id="enemyCount">4</span></div>
+    <div class="pill"><span class="lbl">WAVE</span><span id="enemyCount">4</span></div>
+    <div class="pill score"><span class="lbl">SCORE</span><span id="scoreVal">0</span><b id="comboVal"></b></div>
     <div class="pill"><span class="lbl">TIME</span><span id="timer">0:00</span></div>
   </div>
   <div id="feed"></div>
+  <div id="hitmark"></div>
   <canvas id="minimap" width="200" height="200"></canvas>
   <div id="zoneName"></div>
   <div id="crosshair"></div>
@@ -102,6 +104,7 @@
   <div class="logo small"><span>PAUSED</span></div>
   <button id="resumeBtn" class="btn">RESUME</button>
   <button id="restartBtn2" class="btn ghost">RESTART</button>
+  <div class="qrow vrow">MUSIC <input type="range" id="musVol" min="0" max="100" value="70"> SFX <input type="range" id="sfxVol" min="0" max="100" value="100"> <label><input type="checkbox" id="muteChk"> mute</label></div>
   <div class="qrow">GRAPHICS <button class="qbtn" data-q="low">LOW</button><button class="qbtn" data-q="medium">MED</button><button class="qbtn" data-q="high">HIGH</button> <label><input type="checkbox" id="autoQ" checked> auto</label></div>
 </div>
 
@@ -112,6 +115,6 @@
   <div class="hint">Press <b>R</b> or <b>Enter</b></div>
 </div>
 
-<script type="module" src="src/main.js?v=5"></script>
+<script type="module" src="src/main.js?v=6"></script>
 </body>
 </html>

@@ -20,7 +20,7 @@ export class Input {
       if (e.code === 'KeyR') { if (g.state === 'over' || g.paused) g.restart(); else g.resetPlayer(); }
       if (e.code === 'KeyF') g.resetPlayer();
       if ((e.code === 'KeyP' || e.code === 'Escape') && g.state !== 'select') g.togglePause();
-      if (e.code === 'KeyM') g.audio.setMuted(!g.audio.muted);
+      if (e.code === 'KeyM') { g.audio.setMuted(!g.audio.muted); const m = document.getElementById('muteChk'); if (m) m.checked = g.audio.muted; }
       if (e.code === 'Tab') g.player?.cycleSpecial();
       if (e.code === 'KeyN') g.toggleMap();
       if (g.state === 'title' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) g.cycleDiff(e.code === 'ArrowLeft' ? -1 : 1);

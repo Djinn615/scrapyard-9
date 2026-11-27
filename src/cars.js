@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=5';
+import * as T from './textures.js?v=6';
+import { CLASSES } from './classes.js?v=6';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },
@@ -10,6 +11,8 @@ export const STATS = {
   boss: { hp: 420, accel: 22, max: 29, turboMax: 38, grip: 6.5, turn: 1.7, mgDmg: 2.0, mgRate: 0.08, mass: 3.4, radius: 2.6, missileDmg: 26, missileRate: 0.6 },
 };
 
+// hidden ?autopilot=1 profile: the player's car is driven by the same AI as the rivals, tuned sharp
+const AUTOPILOT = { sight: 220, aimCone: 0.3, aimDot: 0.95, spread: 0.03, mgRange: 78, missileCd: [1.4, 1.2], burst: [2.5, 1], pause: [0.12, 0.1], grace: 0, retreatAt: 0.32, dodge: 1, flank: 0.35, hunt: 1, playerBias: 0, maxHunters: 9 };
 const NEUTRAL = { throttle: 0, steer: 0, mg: false, missile: false, special: false, turbo: false, handbrake: false };
 const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const UP = new THREE.Vector3(0, 1, 0);
@@ -164,7 +167,7 @@ function mergeStatic(g, keep = new Set()) {
 }
 // ---- driver trims: attachments that give each driver a distinct silhouette ----
 function glowMat(r, g, b) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) }); }
-export function addTrim(g, trim, box, extraMats) {
+export function addTrim(g, trim, box, extraMats, S = null) {
   const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, X1 = box.max.x, L = Z1 - Z0;
   const black = new THREE.MeshStandardMaterial({ color: 0x141418, metalness: 0.8, roughness: 0.35 });
   const chrome = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 1, roughness: 0.15 });
@@ -184,56 +187,82 @@ export function addTrim(g, trim, box, extraMats) {
     for (const sx of [-0.07, 0.07]) G(red, new THREE.SphereGeometry(0.045, 6, 4), sx, H * 0.72, Z1 - 0.38);
     for (const sx of [-0.55, 0.55]) glowBar(red, 0.5, sx, 0.62, Z1 + 0.04);
     M(new THREE.ConeGeometry(0.12, 0.9, 6), chrome, 0, H + 0.25, Z0 + 1.2, -0.6, 0, 0);
-  } else if (trim === 'widow') { // WIDOW: eight jointed spider legs, red hourglass on the roof
-    const red = glowMat(5, 0.1, 0.18), purple = glowMat(2.2, 0.4, 4); extraMats.push(red, purple);
-    const tri = new THREE.ConeGeometry(0.42, 0.6, 3);
-    G(red, tri, 0, H + 0.03, -0.32, Math.PI / 2, 0, 0); G(red, tri, 0, H + 0.03, -0.92, -Math.PI / 2, 0, 0);
-    const up = new THREE.CylinderGeometry(0.07, 0.09, 1.2, 6), dn = new THREE.CylinderGeometry(0.05, 0.07, 1.3, 6);
-    for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
-      const z = Z0 + 0.7 + i * (L - 1.4) / 3, rk = (i - 1.5) * 0.25;
-      M(up, black, sx * (X1 + 0.32), H * 0.85 + 0.25, z, rk, 0, sx * -1.0);
-      M(dn, black, sx * (X1 + 0.78), H * 0.45, z + rk * 0.5, rk * 0.5, 0, sx * 0.45);
-      M(new THREE.SphereGeometry(0.07, 6, 4), black, sx * (X1 + 0.66), H * 0.85 + 0.5, z);
+  } else if (S) { // v6 trims for the Kenney bodies: everything is anchored to the body surface (raycast), smooth shapes, REAPER's palette
+    const gloss = new THREE.MeshPhysicalMaterial({ color: 0x101114, metalness: 0.7, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+    const iron = new THREE.MeshPhysicalMaterial({ color: 0x4a3426, metalness: 0.75, roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.4 });
+    const ivory = new THREE.MeshPhysicalMaterial({ color: 0xece4cf, metalness: 0.05, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
+    const steel = new THREE.MeshPhysicalMaterial({ color: 0xc4c8d0, metalness: 0.85, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide }); // brushed steel: reads bright even in a dark env
+    extraMats.push(gloss, iron, ivory);
+    const W2 = X1, tube = (pts, r, mat, seg = 16) => M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, 6, false), mat, 0, 0, 0);
+    const cap = (r, len, mat, x, y, z, rx = Math.PI / 2, ry = 0, rz = 0) => M(new THREE.CapsuleGeometry(r, len, 4, 10), mat, x, y, z, rx, ry, rz);
+    const rb = (w, h, d, mat, x, y, z, rx = 0, ry = 0, rz = 0, rr = 0.04) => M(new RoundedBoxGeometry(w, h, d, 2, Math.min(rr, w / 2.2, h / 2.2, d / 2.2)), mat, x, y, z, rx, ry, rz);
+    const arcBlade = (w, h, depth, mat, y, z) => { const R = w * 0.75, th = 2 * Math.asin(Math.min(0.99, w / 2 / R)); const geo = new THREE.CylinderGeometry(R, R, h, 24, 1, true, -th / 2, th); geo.translate(0, 0, -R); geo.scale(1, 1, depth / (R * (1 - Math.cos(th / 2)) + 1e-3) * 0.5); const m = M(geo, mat, 0, y, z); m.material = mat; mat.side = THREE.DoubleSide; return m; };
+    if (trim === 'widow') { // WIDOW: four jointed legs a side springing from the sills, roof hourglass, purple sill light
+      const red = glowMat(5, 0.1, 0.18), purple = glowMat(2.2, 0.4, 4); extraMats.push(red, purple);
+      for (const sx of [-1, 1]) for (let i = 0; i < 4; i++) {
+        const z = Z0 + 0.75 + i * (L - 1.5) / 3, hy = H * 0.42, hx = S.side(sx, hy, z, sx * X1) * 1.0, sp = (i - 1.5) * 0.22;
+        tube([[hx - sx * 0.05, hy, z], [hx + sx * 0.35, H + 0.28, z + sp * 0.4], [hx + sx * 0.85, H * 0.55, z + sp], [hx + sx * 1.05, 0.12, z + sp * 1.4]], 0.045, gloss);
+        M(new THREE.SphereGeometry(0.075, 10, 8), gloss, hx + sx * 0.35, H + 0.28, z + sp * 0.4);
+        G(purple, new THREE.SphereGeometry(0.05, 8, 6), hx + sx * 1.05, 0.12, z + sp * 1.4);
+      }
+      const ry = S.top(0, -0.5, H) + 0.012, tri = new THREE.CircleGeometry(0.3, 3); tri.rotateX(-Math.PI / 2);
+      G(red, tri, 0, ry, -0.25, 0, -Math.PI / 2, 0); G(red, tri, 0, S.top(0, -0.85, H) + 0.012, -0.85, 0, Math.PI / 2, 0);
+      for (const sx of [-1, 1]) G(purple, new THREE.CapsuleGeometry(0.025, L * 0.62, 2, 6), S.side(sx, 0.32, 0, sx * X1) + sx * 0.01, 0.32, 0, Math.PI / 2, 0, 0);
+    } else if (trim === 'hush') { // HUSH: curved porcelain face-shell over the nose, cyan eye slits, stitched mouth, flush roof speakers
+      const cyan = glowMat(0.4, 2.6, 3.6); extraMats.push(cyan);
+      const fz = S.front(0, H * 0.4, Z1), shell = new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI * 0.42);
+      shell.rotateX(Math.PI / 2); shell.scale(X1 * 0.82, H * 0.33, 0.35);
+      M(shell, ivory, 0, H * 0.42, fz - 0.3).material.side = THREE.DoubleSide;
+      for (const sx of [-1, 1]) G(cyan, new THREE.CapsuleGeometry(0.035, 0.32, 2, 6), sx * X1 * 0.36, H * 0.5, fz + 0.04, 0, 0, Math.PI / 2 + sx * 0.18);
+      G(gloss, new THREE.CapsuleGeometry(0.014, X1 * 0.7, 2, 6), 0, H * 0.32, fz + 0.03, 0, 0, Math.PI / 2);
+      for (let i = -3; i <= 3; i++) M(new THREE.CapsuleGeometry(0.01, 0.1, 2, 4), gloss, i * X1 * 0.1, H * 0.32, fz + 0.035);
+      for (const sx of [-0.38, 0.38]) { const ty = S.top(sx, Z0 + 1.1, H); M(new THREE.CylinderGeometry(0.17, 0.2, 0.12, 16), gloss, sx, ty + 0.05, Z0 + 1.1); G(cyan, new THREE.TorusGeometry(0.13, 0.018, 6, 18), sx, ty + 0.115, Z0 + 1.1, Math.PI / 2, 0, 0); }
+      for (const sx of [-1, 1]) G(cyan, new THREE.CapsuleGeometry(0.02, L * 0.6, 2, 6), S.side(sx, 0.34, 0, sx * X1) + sx * 0.01, 0.34, 0, Math.PI / 2, 0, 0);
+    } else if (trim === 'mercy') { // MOTHER MERCY: curved chrome cow-catcher, halo on a slim mast, gold cross on the roof rack, candles, gold pinstripe
+      const gold = glowMat(3.6, 2.4, 0.6), flame = glowMat(5, 2.5, 0.6); extraMats.push(gold, flame);
+      const fz = S.front(0, 0.45, Z1);
+      arcBlade(X1 * 2.15, 0.7, 0.75, steel, 0.44, fz + 0.5);
+      rb(X1 * 2.0, 0.05, 0.05, gold, 0, 0.8, fz + 0.36); // gold edge line along the plow top
+      for (const sx of [-0.55, 0, 0.55]) cap(0.035, 0.42, chrome, sx * X1, 0.35, fz + 0.12);
+      const rz = Z0 + L * 0.42, ty = S.top(0, rz, H);
+      for (const sz of [-0.55, 0.55]) rb(X1 * 1.6, 0.05, 0.06, gloss, 0, ty + 0.06, rz + sz);
+      for (const sx of [-1, 1]) rb(0.05, 0.06, 1.2, gloss, sx * X1 * 0.78, ty + 0.06, rz);
+      cap(0.02, 0.62, chrome, 0, ty + 0.38, rz - 0.2, 0, 0, 0);
+      G(gold, new THREE.TorusGeometry(0.62, 0.045, 8, 32), 0, ty + 0.76, rz - 0.2, Math.PI / 2, 0, 0);
+      G(gold, new RoundedBoxGeometry(0.1, 0.62, 0.07, 2, 0.02), 0, ty + 0.4, rz + 0.45); G(gold, new RoundedBoxGeometry(0.38, 0.1, 0.07, 2, 0.02), 0, ty + 0.5, rz + 0.45);
+      for (const sx of [-0.62, -0.22, 0.22, 0.62]) { M(new THREE.CylinderGeometry(0.045, 0.05, 0.22, 8), ivory, sx * X1, ty + 0.17, rz - 0.55); G(flame, new THREE.SphereGeometry(0.05, 8, 6), sx * X1, ty + 0.32, rz - 0.55); }
+      for (const sx of [-1, 1]) G(gold, new THREE.CapsuleGeometry(0.018, L * 0.7, 2, 6), S.side(sx, H * 0.5, 0, sx * X1) + sx * 0.012, H * 0.5, 0, Math.PI / 2, 0, 0);
+    } else if (trim === 'marrow') { // MARROW: rib cage sized to the bed, vertebrae spine, skull ram with glowing sockets, mortar tube
+      const eye = glowMat(5, 0.7, 0.1); extraMats.push(eye);
+      const bz0 = Z0 + 0.45, bz1 = Z0 + L * 0.45, by = S.top(0, (bz0 + bz1) / 2, H * 0.55), bw = Math.abs(S.side(1, by + 0.1, (bz0 + bz1) / 2, X1));
+      for (let i = 0; i < 5; i++) { const z = bz0 + i * (bz1 - bz0) / 4; M(new THREE.TorusGeometry(bw * 0.92, 0.055, 6, 18, Math.PI), ivory, 0, by + 0.02, z).scale.set(1, 0.95, 1); }
+      for (let i = 0; i < 7; i++) M(new THREE.SphereGeometry(0.085, 8, 6), ivory, 0, by + bw * 0.88, bz0 - 0.1 + i * (bz1 - bz0 + 0.2) / 6).scale.set(1.3, 0.8, 1);
+      const mz = (bz0 + bz1) / 2; cap(0.17, 0.75, gloss, 0, by + 0.45, mz, -0.75 + Math.PI / 2, 0, 0); G(eye, new THREE.TorusGeometry(0.15, 0.02, 6, 16), 0, by + 0.45 + Math.cos(0.75) * 0.55, mz - Math.sin(0.75) * 0.55, Math.PI / 2 - 0.75, 0, 0);
+      const fz = S.front(0, 0.6, Z1), sk = M(new THREE.SphereGeometry(0.38, 16, 12), ivory, 0, 0.68, fz + 0.22); sk.scale.set(1, 0.85, 1.05);
+      rb(0.42, 0.16, 0.26, ivory, 0, 0.4, fz + 0.3, 0.15, 0, 0, 0.05);
+      for (const sx of [-0.14, 0.14]) { M(new THREE.SphereGeometry(0.095, 8, 6), gloss, sx, 0.74, fz + 0.5); G(eye, new THREE.SphereGeometry(0.06, 8, 6), sx, 0.74, fz + 0.54); }
+    } else if (trim === 'goon') { // goons: iron bumper spikes, riveted side armour that follows the body, roof tyre strapped down, amber beacon
+      const amber = glowMat(5, 2.2, 0.3); extraMats.push(amber);
+      const fz = S.front(0, 0.5, Z1);
+      rb(X1 * 1.7, 0.16, 0.14, iron, 0, 0.48, fz + 0.06);
+      for (let i = 0; i < 5; i++) M(spike, chrome, (-0.5 + i / 4) * X1 * 1.5, 0.48, fz + 0.18);
+      for (const sx of [-1, 1]) { const z = 0, sxp = S.side(sx, H * 0.38, z, sx * X1); rb(0.05, H * 0.3, L * 0.5, iron, sxp + sx * 0.03, H * 0.38, z, 0, 0, 0, 0.02);
+        for (let i = 0; i < 4; i++) for (const dy of [-1, 1]) M(new THREE.SphereGeometry(0.025, 6, 4), chrome, sxp + sx * 0.06, H * 0.38 + dy * H * 0.11, -L * 0.22 + i * L * 0.147); }
+      const ty = S.top(0, Z0 + L * 0.3, H); M(new THREE.TorusGeometry(0.28, 0.11, 8, 16), gloss, 0, ty + 0.11, Z0 + L * 0.3, Math.PI / 2, 0, 0);
+      rb(0.06, 0.03, 0.75, iron, 0, ty + 0.2, Z0 + L * 0.3);
+      G(amber, new THREE.SphereGeometry(0.09, 8, 6), 0, S.top(0, Z0 + L * 0.55, H) + 0.07, Z0 + L * 0.55);
+    } else if (trim === 'jugg') { // JUGGERNAUT: curved spiked blade, riveted armour skirts, twin glowing stacks on the cab, red eyes
+      const red = glowMat(6, 0.2, 0.1), fire = glowMat(5, 1.6, 0.3); extraMats.push(red, fire);
+      const fz = S.front(0, 0.8, Z1), W = X1 * 2;
+      arcBlade(W + 1.3, 1.55, 1.15, steel, 0.9, fz + 0.95); // bigger, brighter dozer blade
+      rb(W + 1.1, 0.12, 0.16, iron, 0, 0.2, fz + 0.78); rb(W + 1.0, 0.06, 0.06, red, 0, 1.66, fz + 0.62); // iron foot + red-hot top edge
+      for (let i = 0; i < 9; i++) M(new THREE.ConeGeometry(0.15, 0.7, 6).rotateX(Math.PI / 2), chrome, -W / 2 - 0.45 + i * (W + 0.9) / 8, 0.3, fz + 1.2);
+      for (const sx of [-1, 1]) { const sxp = S.side(sx, H * 0.3, -0.3, sx * X1); rb(0.08, H * 0.32, L * 0.62, iron, sxp + sx * 0.05, H * 0.28, -0.3, 0, 0, 0, 0.03);
+        for (let i = 0; i < 4; i++) M(spike, chrome, sxp + sx * 0.25, H * 0.28, Z0 + 1.2 + i * (L - 2.6) / 3, 0, sx * Math.PI / 2, 0); }
+      const cz = Z1 - 1.5, cy = S.top(0.6, cz, H);
+      for (const sx of [-0.62, 0.62]) { M(new THREE.CylinderGeometry(0.16, 0.19, 1.3, 14), gloss, sx * X1 * 0.55, cy + 0.6, cz); G(fire, new THREE.CylinderGeometry(0.14, 0.14, 0.05, 14), sx * X1 * 0.55, cy + 1.26, cz); }
+      for (const sx of [-0.45, 0.45]) G(red, new THREE.CapsuleGeometry(0.06, 0.32, 2, 8), sx * X1, H * 0.55, S.front(sx * X1, H * 0.55, Z1) + 0.04, 0, 0, Math.PI / 2);
     }
-    for (const sx of [-1, 1]) G(purple, new THREE.BoxGeometry(0.05, 0.05, L * 0.8), sx * (X1 - 0.02), 0.22, 0);
-  } else if (trim === 'hush') { // HUSH: porcelain mask over the grille, stitched mouth, cyan eye slits, roof halo of speakers
-    const cyan = glowMat(0.4, 2.6, 3.6); extraMats.push(cyan);
-    M(new RoundedBoxGeometry(1.6, 0.6, 0.2, 3, 0.09), bone, 0, 0.62, Z1 + 0.04);
-    G(cyan, new THREE.BoxGeometry(0.42, 0.07, 0.05), -0.38, 0.78, Z1 + 0.16); G(cyan, new THREE.BoxGeometry(0.42, 0.07, 0.05), 0.38, 0.78, Z1 + 0.16);
-    M(new THREE.BoxGeometry(0.9, 0.035, 0.04), black, 0, 0.5, Z1 + 0.16);
-    for (let i = -4; i <= 4; i++) M(new THREE.BoxGeometry(0.03, 0.2, 0.04), black, i * 0.1, 0.5, Z1 + 0.17);
-    for (const sx of [-1, 1]) glowBar(cyan, 0.5, sx * 0.45, H * 0.8, Z1 - 0.6);
-    for (const sx of [-0.4, 0.4]) { M(new THREE.CylinderGeometry(0.16, 0.2, 0.3, 10), black, sx, H + 0.15, Z0 + 0.9, Math.PI / 2.4, 0, 0); G(cyan, new THREE.CircleGeometry(0.13, 10), sx, H + 0.25, Z0 + 0.78, -Math.PI / 2.4 + Math.PI, 0, 0); }
-  } else if (trim === 'mercy') { // MOTHER MERCY: raised gold halo, big cross, candles, chrome cow-catcher
-    const gold = glowMat(3.6, 2.4, 0.6), flame = glowMat(5, 2.5, 0.6); extraMats.push(gold, flame);
-    M(new THREE.CylinderGeometry(0.04, 0.04, 0.7, 6), chrome, 0, H + 0.35, -0.2);
-    G(gold, new THREE.TorusGeometry(0.85, 0.07, 6, 28), 0, H + 0.78, -0.2, Math.PI / 2, 0, 0);
-    M(new THREE.BoxGeometry(0.16, 1.1, 0.12), gold, 0, H + 0.55, Z1 - 1.0).castShadow = false;
-    M(new THREE.BoxGeometry(0.62, 0.15, 0.12), gold, 0, H + 0.75, Z1 - 1.0).castShadow = false;
-    const plow = new THREE.CylinderGeometry(0.0, 1.35, 0.8, 4, 1); plow.rotateX(Math.PI / 2); plow.rotateZ(Math.PI / 4); plow.scale(1, 0.55, 1);
-    M(plow, chrome, 0, 0.45, Z1 + 0.3);
-    for (const sx of [-0.6, -0.2, 0.2, 0.6]) { M(new THREE.CylinderGeometry(0.06, 0.06, 0.34, 6), bone, sx, H + 0.17, Z0 + 0.55); G(flame, new THREE.SphereGeometry(0.07, 6, 4), sx, H + 0.39, Z0 + 0.55); }
-  } else if (trim === 'marrow') { // MARROW: rib cage over the bed, spine, skull ram, mortar tube
-    const rib = new THREE.TorusGeometry(0.95, 0.08, 5, 14, Math.PI);
-    for (let i = 0; i < 5; i++) M(rib, bone, 0, H * 0.58, Z0 + 0.55 + i * 0.5, 0, 0, 0);
-    for (let i = 0; i < 6; i++) M(new THREE.SphereGeometry(0.11, 6, 4), bone, 0, H * 0.58 + 0.95, Z0 + 0.45 + i * 0.42);
-    M(new THREE.CylinderGeometry(0.22, 0.26, 1.3, 10), black, 0, H + 0.35, Z0 + 1.0, -0.7, 0, 0);
-    M(new THREE.SphereGeometry(0.46, 12, 10), bone, 0, 0.8, Z1 + 0.18);
-    M(new THREE.BoxGeometry(0.5, 0.18, 0.3), bone, 0, 0.45, Z1 + 0.28);
-    const eye = glowMat(5, 0.7, 0.1); extraMats.push(eye);
-    for (const sx of [-0.17, 0.17]) G(eye, new THREE.SphereGeometry(0.09, 6, 4), sx, 0.88, Z1 + 0.56);
-  } else if (trim === 'goon') { // generic goons: welded spikes, a rusty plate and a spare tyre on the roof
-    spikes(5, 0.55, Z1, 1.3, rusty);
-    for (const sx of [-1, 1]) M(new THREE.BoxGeometry(0.06, 0.45, L * 0.55), rusty, sx * (X1 + 0.04), 0.65, 0);
-    M(new THREE.TorusGeometry(0.32, 0.13, 6, 12), black, 0, H + 0.1, Z0 + 0.7, Math.PI / 2, 0, 0);
-  } else if (trim === 'jugg') { // JUGGERNAUT: spiked dozer blade, armour plates, twin glowing stacks, red eyes
-    const red = glowMat(6, 0.2, 0.1), fire = glowMat(5, 1.6, 0.3); extraMats.push(red, fire);
-    const W = X1 * 2;
-    M(new THREE.BoxGeometry(W + 0.8, 1.2, 0.3), rusty, 0, 0.75, Z1 + 0.35, -0.2, 0, 0);
-    for (let i = 0; i < 7; i++) M(new THREE.ConeGeometry(0.14, 0.7, 5).rotateX(Math.PI / 2), chrome, -W / 2 - 0.2 + i * (W + 0.4) / 6, 0.75, Z1 + 0.75);
-    for (const sx of [-1, 1]) { M(new THREE.BoxGeometry(0.12, 1.0, L * 0.7), black, sx * (X1 + 0.08), H * 0.45, -0.2); for (let i = 0; i < 4; i++) M(spike, chrome, sx * (X1 + 0.3), H * 0.45, Z0 + 1 + i * (L - 2) / 3, 0, sx * Math.PI / 2, 0); }
-    for (const sx of [-0.55, 0.55]) { M(new THREE.CylinderGeometry(0.18, 0.2, 1.6, 10), black, sx, H + 0.8, Z1 - 1.6); G(fire, new THREE.CylinderGeometry(0.15, 0.15, 0.06, 10), sx, H + 1.62, Z1 - 1.6); }
-    for (const sx of [-0.5, 0.5]) G(red, new THREE.BoxGeometry(0.4, 0.12, 0.06), sx, H * 0.62, Z1 + 0.04);
   }
   return det;
 }
@@ -257,32 +286,64 @@ function paintTexture(src, hex) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = src.colorSpace; t.flipY = src.flipY; t.magFilter = src.magFilter; t.minFilter = src.minFilter; t.wrapS = src.wrapS; t.wrapT = src.wrapT;
   paintCache.set(key, t); return t;
 }
+function surfacer(g, meshes) {
+  g.updateMatrixWorld(true);
+  const rc = new THREE.Raycaster(), o = new THREE.Vector3(), d = new THREE.Vector3();
+  const cast = (ox, oy, oz, dx, dy, dz) => { rc.set(o.set(ox, oy, oz), d.set(dx, dy, dz)); const h = rc.intersectObjects(meshes, false)[0]; return h ? g.worldToLocal(h.point.clone()) : null; };
+  return {
+    top: (x, z, fb) => cast(x, 30, z, 0, -1, 0)?.y ?? fb,
+    front: (x, y, fb) => cast(x, y, 40, 0, 0, -1)?.z ?? fb,
+    back: (x, y, fb) => cast(x, y, -40, 0, 0, 1)?.z ?? fb,
+    side: (sx, y, z, fb) => cast(sx * 30, y, z, -sx, 0, 0)?.x ?? fb,
+  };
+}
+// v6: Kenney bodies get REAPER-style finish: clearcoat paint, gloss, and real emissive head/tail lights fitted to the body
 export function buildDriverModel(tpl, d, len = 4.8, enemy = false) {
   const P = prepModel(tpl, len, null);
   if (d.paintHex) for (const m of P.mats) if (m.map) m.map = paintTexture(m.map, d.paintHex);
   const g = P.root, box = P.box;
-  P.mats.forEach(m => { m.envMapIntensity = 1.2; m.metalness = 0.45; m.roughness = 0.42; });
-  g.traverse(o => { if (o.isMesh) P.dentMeshes.push(o); });
-  const wheels = [], wheelNodes = [];
+  const swap = new Map();
+  P.mats = P.mats.map(m => { const n = new THREE.MeshPhysicalMaterial({ map: m.map, color: m.color, metalness: 0.35, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.5 }); swap.set(m, n); return n; });
+  g.traverse(o => { if (o.isMesh && swap.has(o.material)) o.material = swap.get(o.material); });
+  const wheels = [], wheelNodes = [], bodyMeshes = [];
   g.traverse(o => { if (/^wheel-(front|back)-(left|right)/.test(o.name)) wheelNodes.push(o); });
+  g.traverse(o => { if (o.isMesh) { P.dentMeshes.push(o); let w = false; for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) w = true; if (!w) bodyMeshes.push(o); } });
+  const S = surfacer(g, bodyMeshes);
   for (const wn of wheelNodes) {
     const wp = g.worldToLocal(wn.getWorldPosition(new THREE.Vector3()));
     const pivot = new THREE.Group(); pivot.position.copy(wp); g.add(pivot);
     const spin = new THREE.Group(); pivot.add(spin); spin.attach(wn);
     wheels.push({ pivot, spin, front: /front/.test(wn.name), r: 0.4 });
   }
-  const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, W = box.max.x - box.min.x;
-  const black = new THREE.MeshStandardMaterial({ color: 0x16171b, metalness: 0.8, roughness: 0.35 });
+  const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, W = box.max.x - box.min.x, X1 = box.max.x;
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12 });
   const glowO = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.2) });
-  const extra = [black];
-  const muzzles = [];
-  gunParts(g, muzzles, [-W * 0.3, W * 0.3], H * 0.62, Z1 - 1.5, black);
-  mesh(new RoundedBoxGeometry(0.9, 0.3, 0.8, 2, 0.06), black, 0, H + 0.12, Z0 + 1.0, g);
-  const tube = new THREE.CylinderGeometry(0.1, 0.1, 0.04, 12); tube.rotateX(Math.PI / 2);
-  for (const sx of [-0.22, 0.22]) mesh(tube, glowO, sx, H + 0.12, Z0 + 1.42, g).castShadow = false;
-  addTrim(g, d.trim, box, extra); const detail = mergeStatic(g);
+  const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.0, 2.6) }), tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.12, 0.08) });
+  const extra = [black, chrome, glowO, head, tail];
+  // lights: thin capsules sitting on the actual nose / tail surface
+  const ly = H * 0.36;
+  for (const sx of [-1, 1]) {
+    const x = sx * X1 * 0.62;
+    mesh(new THREE.CapsuleGeometry(0.045, X1 * 0.34, 2, 8), head, x, ly, S.front(x, ly, Z1) + 0.02, g).rotation.z = Math.PI / 2;
+    mesh(new THREE.CapsuleGeometry(0.04, X1 * 0.4, 2, 8), tail, x, ly + 0.05, S.back(x, ly + 0.05, Z0) - 0.02, g).rotation.z = Math.PI / 2;
+  }
+  // guns: slim capsule pods on the hood, chrome barrels
+  const muzzles = [], gz = Z1 - Math.min(1.5, (Z1 - Z0) * 0.3);
+  for (const sx of [-W * 0.28, W * 0.28]) {
+    const gy = S.top(sx, gz, H * 0.6) + 0.1;
+    mesh(new THREE.CapsuleGeometry(0.1, 0.42, 4, 10), black, sx, gy, gz, g).rotation.x = Math.PI / 2;
+    mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.5, 8), chrome, sx, gy, gz + 0.48, g).rotation.x = Math.PI / 2;
+    muzzles.push(new THREE.Vector3(sx, gy, gz + 0.74));
+  }
+  // missile pod: low rounded pod on the roof with glowing tubes in its tail
+  const pz = Z0 + Math.min(1.1, (Z1 - Z0) * 0.25), py = S.top(0, pz, H) + 0.1;
+  mesh(new RoundedBoxGeometry(0.78, 0.2, 0.7, 3, 0.08), black, 0, py, pz, g);
+  const tube = new THREE.CylinderGeometry(0.07, 0.07, 0.03, 12); tube.rotateX(Math.PI / 2);
+  for (const sx of [-0.2, 0, 0.2]) mesh(tube, glowO, sx, py, pz + 0.36, g).castShadow = false;
+  addTrim(g, d.trim, box, extra, S); const detail = mergeStatic(g);
   return {
-    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, H + 0.15, Z0 + 1.5), flameMuzzle: new THREE.Vector3(0, 0.6, Z1 + 0.3),
+    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, py + 0.05, pz + 0.45), flameMuzzle: new THREE.Vector3(0, 0.6, Z1 + 0.3),
     mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: W / 2 * 0.95, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H, detail,
   };
 }
@@ -291,6 +352,7 @@ export class Car {
   constructor(game, o) {
     this.game = game; this.isPlayer = !!o.isPlayer; this.name = o.name; this.color = o.color;
     this.kind = o.kind; this.stats = { ...STATS[o.kind], ...(o.stats || {}) };
+    this.cls = o.cls || 'bruiser'; this.C = CLASSES[this.cls] || CLASSES.bruiser; // v6 car class (src/classes.js)
     this.model = o.model;
     const M = this.model;
     this.ch = Math.min(0.85, M.halfH);           // centre height above ground when upright
@@ -334,12 +396,20 @@ export class Car {
     return h.x * Math.abs(ax) + h.y * Math.abs(ay) + h.z * Math.abs(az);
   }
 
-  damage(amount, attacker, hitPoint = null, dentDepth = 0) {
+  damage(amount, attacker, hitPoint = null, dentDepth = 0, kind = '') {
     if (!this.alive || amount <= 0) return;
     if (this.game.state !== 'play') return;
     if (this.ritesT > 0) return;
     if (!this.isPlayer && attacker && !attacker.isPlayer && attacker !== this) amount *= this.game.diff?.infight ?? 1;
+    amount *= this.C.armor; // class armour
+    if (this.C.evade && kind !== 'ram' && Math.abs(this.vfCached || 0) > this.C.evadeSpeed) amount *= this.C.evade;
+    if (attacker && attacker !== this && attacker.C && kind !== 'ram') { // class weapon bonuses
+      const A = attacker.C, dx = attacker.pos.x - this.pos.x, dz = attacker.pos.z - this.pos.z, d = Math.hypot(dx, dz) || 1;
+      if (A.close && d < A.closeRange) amount *= 1 + A.close;
+      if (A.rear > 1 && (dx * Math.sin(this.heading) + dz * Math.cos(this.heading)) / d < -0.45) { amount *= A.rear; if (attacker.isPlayer) this.game.hud.rearHit?.(); }
+    }
     this.hp -= amount; this.hitFlash = 1;
+    if (attacker && attacker.isPlayer && !this.isPlayer) this.game.hud.hitMark?.();
     if (attacker && attacker !== this) { this.lastAttacker = attacker; this.hitT = this.game.time; }
     if (this.isPlayer) this.game.hud.hurt(amount);
     if (dentDepth > 0 && hitPoint) this.dent(hitPoint, dentDepth);
@@ -470,13 +540,14 @@ export class Car {
         if (vf > maxF) vf += (maxF - vf) * Math.min(1, 1.5 * dt);
         vr *= Math.exp(-(inp.handbrake ? 1.1 : s.grip) * dt);
         if (inp.handbrake) vf *= Math.exp(-0.8 * dt);
+        if (inp.handbrake && Math.abs(vr) > 3.5 && Math.abs(vf) > 10) { this.turbo = Math.min(1, this.turbo + dt * 0.3); this.drifting = true; } else this.drifting = false;
         const sp = Math.abs(vf);
-        this.steerAmt = inp.steer * s.turn * Math.min(1, sp / 6) * (1 - 0.32 * Math.min(1, sp / 45)) * (vf >= 0 ? 1 : -1) * (inp.handbrake ? 1.35 : 1);
+        this.steerAmt = inp.steer * s.turn * Math.min(1, sp / 6) * (1 - 0.32 * Math.min(1, sp / 45)) * (vf >= 0 ? 1 : -1) * (inp.handbrake ? 1.35 * this.C.drift : 1);
         this.heading -= this.steerAmt * dt;
       } else { vf *= Math.exp(-3 * dt); vr *= Math.exp(-3 * dt); }
       fx = Math.sin(this.heading); fz = Math.cos(this.heading); rx = -fz; rz = fx;
       this.vel.x = fx * vf + rx * vr; this.vel.z = fz * vf + rz * vr;
-      this.vfCached = vf;
+      this.vfCached = vf; this.vrCached = vr;
     } else {
       this.vfCached = this.vel.x * Math.sin(this.heading) + this.vel.z * Math.cos(this.heading);
     }
@@ -693,7 +764,8 @@ export class Car {
       if (Math.random() < 0.8) g.fx.fire(this.center(this._v).add(this._d.set((Math.random() - 0.5) * 2, 0.2, (Math.random() - 0.5) * 3)), 0.9);
     }
     this.hitFlash = Math.max(0, this.hitFlash - dt * 3);
-    if (!this.isPlayer && this.alive && g.state === 'play') this.think(dt);
+    if (this.hold > 0) { this.hold -= dt; const i = this.input; i.throttle = i.steer = 0; i.mg = i.missile = i.special = i.turbo = false; i.handbrake = true; }
+    else if ((!this.isPlayer || g.autopilot) && this.alive && g.state === 'play' && !this.scripted) this.think(dt);
     this.physics(dt);
     this.syncVisual(dt);
     this.flaming = false;
@@ -738,7 +810,7 @@ export class Car {
   // ---------------- AI ----------------
   // States: roam (patrol the map), hunt (track & flank a target), retreat (go heal), plus missile dodging.
   think(dt) {
-    const g = this.game, W = g.world, s = this.stats, D = g.diff;
+    const g = this.game, W = g.world, s = this.stats, D = this.isPlayer ? AUTOPILOT : g.diff;
     const ai = this.ai ||= { t: Math.random() * 0.2, state: 'roam', target: null, stuck: 0, rev: 0, revSteer: 1, burst: 1, burstOn: true,
       mcd: D.missileCd[0] + Math.random() * D.missileCd[1], los: false, goal: new THREE.Vector3(), hasGoal: false, path: null, pi: 0, pathT: 0,
       side: Math.random() < 0.5 ? -1 : 1, lastSeen: new THREE.Vector3(), lastSeenT: -99, roamT: 0, threat: null, dodgeT: 0, dodgeDir: 1, chaser: null, item: null };
@@ -813,6 +885,7 @@ export class Car {
           ai.hasGoal = true;
         }
       }
+      if (ai.state === 'roam' && this.rush > g.time && g.player?.alive && !this.isPlayer) { ai.goal.copy(g.player.pos); ai.hasGoal = true; ai.roamT = 1; }
       // --- path planning (A* on the nav grid), replanned periodically or when the goal moves a lot
       const gd = Math.hypot(ai.goal.x - this.pos.x, ai.goal.z - this.pos.z);
       if (ai.pathT <= 0 || prevGoal.distanceTo(ai.goal) > 20 || !ai.path) {
@@ -862,7 +935,7 @@ export class Car {
       // progress watchdog: barely moved in the last 6 s (wedged, or circling at a wall) counts as stuck too
       ai.wdT = (ai.wdT ?? 6) - dt;
       if (ai.wdT <= 0) { ai.wdT = 6; const moved = ai.wdP ? Math.hypot(this.pos.x - ai.wdP.x, this.pos.z - ai.wdP.z) : 99; ai.wdP = (ai.wdP || new THREE.Vector3()).copy(this.pos); if (moved < 8 && !(close)) { ai.stuck = 1; ai.unstuckN = (ai.unstuckN || 0) + 1; } }
-      if (ai.stuck > 0.9) {
+      if (ai.stuck > 0.9) { g.stuckEvents = (g.stuckEvents || 0) + 1;
         ai.unstuckN = (ai.unstuckN || 0) + 1; ai.lastStuckT = g.time;
         ai.rev = 0.9 + Math.random() * 0.6; ai.revSteer = (ai.unstuckN % 2 ? 1 : -1) * (steer > 0 ? -1 : 1); ai.stuck = 0; ai.pathT = 0;
         if (ai.unstuckN >= 3) { // give up on this goal: blacklist the pickup and pick somewhere else
