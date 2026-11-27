@@ -248,7 +248,7 @@ export function scorch() {
 
 export function iconTexture(kind) {
   const N = 256; const [c, ctx] = canvas(N, N);
-  const col = { health: '#2bff88', missile: '#ff8a1f', ammo: '#ffd22b', turbo: '#33c8ff', mine: '#ff3a5a', flame: '#ff6a00' }[kind];
+  const col = { health: '#2bff88', missile: '#ff8a1f', ammo: '#ffd22b', turbo: '#33c8ff', mine: '#ff3a5a', flame: '#ff6a00', super: '#c49bff' }[kind];
   ctx.fillStyle = '#121418'; ctx.fillRect(0, 0, N, N);
   ctx.strokeStyle = col; ctx.lineWidth = 14; ctx.strokeRect(14, 14, N - 28, N - 28);
   ctx.fillStyle = col; ctx.strokeStyle = col;
@@ -267,6 +267,9 @@ export function iconTexture(kind) {
     ctx.beginPath(); ctx.moveTo(0, -100); ctx.bezierCurveTo(70, -30, 75, 40, 0, 95); ctx.bezierCurveTo(-75, 40, -60, -20, -10, -40);
     ctx.bezierCurveTo(-5, -10, 10, 10, 5, -20); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#121418'; ctx.beginPath(); ctx.ellipse(0, 45, 25, 38, 0, 0, 7); ctx.fill();
+  } else if (kind === 'super') {
+    ctx.beginPath(); for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, r = i % 2 ? 40 : 98; ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r); } ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#121418'; ctx.beginPath(); ctx.arc(0, 0, 26, 0, 7); ctx.fill();
   } else {
     ctx.beginPath(); ctx.moveTo(20, -95); ctx.lineTo(-55, 15); ctx.lineTo(-5, 15); ctx.lineTo(-25, 95); ctx.lineTo(55, -20); ctx.lineTo(5, -20); ctx.closePath(); ctx.fill();
   }

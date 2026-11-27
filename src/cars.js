@@ -4,8 +4,9 @@ import * as T from './textures.js';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },
-  police: { hp: 90, accel: 26, max: 30, turboMax: 40, grip: 6.5, turn: 2.2, mgDmg: 0.8, mgRate: 0.12, mass: 1.0, radius: 1.45, missileDmg: 15, missileRate: 1 },
-  truck: { hp: 170, accel: 19, max: 26, turboMax: 34, grip: 6, turn: 1.8, mgDmg: 1.0, mgRate: 0.14, mass: 2.0, radius: 1.8, missileDmg: 16, missileRate: 1 },
+  police: { hp: 95, accel: 27, max: 31, turboMax: 42, grip: 6.5, turn: 2.3, mgDmg: 1.25, mgRate: 0.1, mass: 1.0, radius: 1.45, missileDmg: 20, missileRate: 1 },
+  truck: { hp: 185, accel: 20, max: 27, turboMax: 35, grip: 6, turn: 1.9, mgDmg: 1.5, mgRate: 0.12, mass: 2.0, radius: 1.8, missileDmg: 22, missileRate: 1 },
+  boss: { hp: 420, accel: 22, max: 29, turboMax: 38, grip: 6.5, turn: 1.7, mgDmg: 2.0, mgRate: 0.08, mass: 3.4, radius: 2.6, missileDmg: 26, missileRate: 0.6 },
 };
 
 const NEUTRAL = { throttle: 0, steer: 0, mg: false, missile: false, special: false, turbo: false, handbrake: false };
@@ -113,8 +114,8 @@ function buildProceduralPlayer() {
   return { group: g, wheels: [], muzzles, missileMuzzle: new THREE.Vector3(0, 1.6, 0.2), flameMuzzle: new THREE.Vector3(0, 0.6, 2.6), mats: [paint, black], dentMeshes: [body], halfW: 1.05, halfH: 0.75, halfL: 2.3, height: 1.5 };
 }
 
-export function buildEnemyModel(gltfScene, kind, tint) {
-  const P = prepModel(gltfScene, kind === 'truck' ? 6.0 : 4.7, tint);
+export function buildEnemyModel(gltfScene, kind, tint, len) {
+  const P = prepModel(gltfScene, len || (kind === 'truck' ? 6.0 : 4.7), tint);
   const root = P.root, box = P.box;
   P.mats.forEach(m => (m.envMapIntensity = 1.2));
   root.traverse(o => { if (o.isMesh) P.dentMeshes.push(o); });
@@ -145,7 +146,7 @@ export function buildEnemyModel(gltfScene, kind, tint) {
 export class Car {
   constructor(game, o) {
     this.game = game; this.isPlayer = !!o.isPlayer; this.name = o.name; this.color = o.color;
-    this.kind = o.kind; this.stats = STATS[o.kind];
+    this.kind = o.kind; this.stats = { ...STATS[o.kind], ...(o.stats || {}) };
     this.model = o.model;
     const M = this.model;
     this.ch = Math.min(0.85, M.halfH);           // centre height above ground when upright
@@ -158,13 +159,13 @@ export class Car {
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 6.4), new THREE.MeshBasicMaterial({ map: game.glowTex, color: new THREE.Color(o.color).multiplyScalar(1.6), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.rotation.x = -Math.PI / 2; glow.position.y = 0.06; this.flat.add(glow); this.glow = glow;
     this.radius = this.stats.radius;
-    this.pos = new THREE.Vector3(o.x, game.world.heightAt(o.x, o.z), o.z);
+    this.pos = new THREE.Vector3(o.x, game.world.floorAt(o.x, o.z, o.y ?? 0.5), o.z);
     this.vel = new THREE.Vector3(); this.heading = o.heading || 0;
     this.q = new THREE.Quaternion(); this.omega = new THREE.Vector3();
     this.mode = 'drive'; this.restT = 0; this.rightT = 0; this.flipCount = 0;
     this.hp = this.stats.hp; this.alive = true;
     this.mg = this.isPlayer ? 300 : Infinity; this.missiles = this.isPlayer ? 6 : Infinity; this.turbo = 1;
-    this.mines = o.mines || 0; this.fuel = o.fuel || 0; this.special = this.fuel > 0 ? 'flame' : 'mine';
+    this.mines = o.mines || 0; this.fuel = o.fuel || 0; this.supers = o.supers || 0; this.prevMissile = false; this.prevSpecial = false; this.missileQueued = 0; this.special = this.fuel > 0 ? 'flame' : 'mine';
     this.burning = 0; this.burnBy = null; this.flaming = false;
     this.input = { ...NEUTRAL };
     this.mgCd = 0; this.missileCd = 0; this.mineCd = 0; this.onGround = true; this.pitch = 0; this.roll = 0; this.airTime = 0;
@@ -191,8 +192,9 @@ export class Car {
   damage(amount, attacker, hitPoint = null, dentDepth = 0) {
     if (!this.alive || amount <= 0) return;
     if (this.game.state !== 'play') return;
+    if (!this.isPlayer && attacker && !attacker.isPlayer && attacker !== this) amount *= this.game.diff?.infight ?? 1;
     this.hp -= amount; this.hitFlash = 1;
-    if (attacker && attacker !== this) this.lastAttacker = attacker;
+    if (attacker && attacker !== this) { this.lastAttacker = attacker; this.hitT = this.game.time; }
     if (this.isPlayer) this.game.hud.hurt(amount);
     if (dentDepth > 0 && hitPoint) this.dent(hitPoint, dentDepth);
     this.updateDamageLook();
@@ -275,12 +277,12 @@ export class Car {
 
   blockedAt(x, z, full) {
     const W = this.game.world, lim = this.pos.y + 0.75;
-    if (W.heightAt(x, z) > lim) return true;
+    if (W.heightAt(x, z, this.pos.y) > lim) return true;
     if (!full) return false;
     const fx = Math.sin(this.heading), fz = Math.cos(this.heading), rx = -fz, rz = fx;
     const L = this.half.z * 0.92, Wd = Math.min(0.95, this.half.x);
     for (const [a, b] of [[L, Wd], [L, -Wd], [-L, Wd], [-L, -Wd], [L, 0], [-L, 0]])
-      if (W.heightAt(x + fx * a + rx * b, z + fz * a + rz * b) > lim) return true;
+      if (W.heightAt(x + fx * a + rx * b, z + fz * a + rz * b, this.pos.y) > lim) return true;
     return false;
   }
 
@@ -337,7 +339,7 @@ export class Car {
     this.moveXZ(dt);
 
     if (this.mode === 'drive') {
-      const gh = W.heightAt(this.pos.x, this.pos.z);
+      const gh = W.floorAt(this.pos.x, this.pos.z, this.pos.y);
       if (gh >= this.pos.y - 0.35) { this.vel.y = Math.min((gh - this.pos.y) / dt, 22); this.pos.y = gh; this.onGround = true; }
       else this.enterAir();
     }
@@ -352,7 +354,9 @@ export class Car {
       }
       const fw = this._d.set(0, 0, 1).applyQuaternion(this.q);
       if (fw.x * fw.x + fw.z * fw.z > 0.05) this.heading = Math.atan2(fw.x, fw.z);
-      const gh = W.heightAt(this.pos.x, this.pos.z);
+      const ceil = W.ceilAt(this.pos.x, this.pos.z, this.pos.y);
+      if (ceil < Infinity && this.pos.y + this.ch * 2 > ceil && this.vel.y > 0) { this.vel.y *= -0.3; this.pos.y = ceil - this.ch * 2; }
+      const gh = W.floorAt(this.pos.x, this.pos.z, this.pos.y);
       const floor = gh + this.support() - this.ch;
       if (this.pos.y <= floor) this.contact(floor, dt);
       else if (this.mode === 'tumble' && this.pos.y > floor + 0.4) this.mode = 'air';
@@ -416,7 +420,7 @@ export class Car {
   updateRighting(dt) {
     this.rightT += dt;
     const t = Math.min(1, this.rightT / 0.75), W = this.game.world;
-    const gh = W.heightAt(this.pos.x, this.pos.z);
+    const gh = W.floorAt(this.pos.x, this.pos.z, this.y0);
     this.q.slerpQuaternions(this.q0, this.q1, t * t * (3 - 2 * t));
     this.pos.y = Math.max(gh, this.y0) + Math.sin(t * Math.PI) * 1.6;
     if (t >= 1) { this.mode = 'air'; this.vel.y = 0; this.pitch = 0; this.roll = 0; }
@@ -430,8 +434,8 @@ export class Car {
       const fx = Math.sin(this.heading), fz = Math.cos(this.heading), rx = -fz, rz = fx;
       let tp = 0, tr = 0;
       const L = 1.8, y0 = this.pos.y, cl = h => Math.min(h, y0 + 1.2);
-      const hf = cl(W.heightAt(this.pos.x + fx * L, this.pos.z + fz * L)), hb = cl(W.heightAt(this.pos.x - fx * L, this.pos.z - fz * L));
-      const hl = cl(W.heightAt(this.pos.x - rx * 0.95, this.pos.z - rz * 0.95)), hr = cl(W.heightAt(this.pos.x + rx * 0.95, this.pos.z + rz * 0.95));
+      const hf = cl(W.floorAt(this.pos.x + fx * L, this.pos.z + fz * L, y0)), hb = cl(W.floorAt(this.pos.x - fx * L, this.pos.z - fz * L, y0));
+      const hl = cl(W.floorAt(this.pos.x - rx * 0.95, this.pos.z - rz * 0.95, y0)), hr = cl(W.floorAt(this.pos.x + rx * 0.95, this.pos.z + rz * 0.95, y0));
       tp = Math.atan2(hf - hb, L * 2); tr = Math.atan2(hl - hr, 1.9);
       if (dt > 0) { this.pitchRate = (tp - this.prevTP) / dt; this.rollRate = (tr - this.prevTR) / dt; }
       this.prevTP = tp; this.prevTR = tr;
@@ -453,7 +457,7 @@ export class Car {
       this.model.flashers[0].material.opacity = on ? 1 : 0.15;
       this.model.flashers[1].material.opacity = on ? 0.15 : 1;
     }
-    this.glow.position.y = (W.heightAt(this.pos.x, this.pos.z) - this.pos.y) + 0.06;
+    this.glow.position.y = (W.floorAt(this.pos.x, this.pos.z, this.pos.y) - this.pos.y) + 0.06;
     this.glow.material.opacity = this.mode === 'drive' ? 0.75 : Math.max(0, 0.75 - this.airTime * 2);
     this.group.updateMatrixWorld(true);
   }
@@ -471,9 +475,9 @@ export class Car {
     if (aimTarget) {
       const tc = aimTarget.center(new THREE.Vector3()).addScaledVector(aimTarget.vel, p.distanceTo(aimTarget.pos) / 170);
       const want = tc.sub(p).normalize();
-      if (want.dot(dir) > (this.isPlayer ? 0.975 : 0.96)) dir.copy(want);
+      if (want.dot(dir) > (this.isPlayer ? 0.975 : (s.aimDot ?? 0.96))) dir.copy(want);
     }
-    const spr = this.isPlayer ? 0.018 : 0.06;
+    const spr = this.isPlayer ? 0.018 : (s.spread ?? 0.06);
     dir.x += (Math.random() - 0.5) * spr; dir.y += (Math.random() - 0.5) * spr * 0.5; dir.z += (Math.random() - 0.5) * spr;
     dir.normalize();
     g.weapons.bullet(p, dir, this, s.mgDmg);
@@ -492,11 +496,21 @@ export class Car {
     g.audio.play('missile', this.isPlayer ? 1 : g.volAt(this.pos));
     return true;
   }
-  useSpecial(held) {
+  hasSpecial(k) { return k === 'mine' ? this.mines > 0 : k === 'flame' ? this.fuel > 0 : this.supers > 0; }
+  useSpecial(held, pressed = held) {
     const g = this.game;
-    if (this.special === 'mine' && this.mines <= 0 && this.fuel > 0) this.special = 'flame';
-    if (this.special === 'flame' && this.fuel <= 0 && this.mines > 0) this.special = 'mine';
-    if (this.special === 'mine') {
+    if (!this.hasSpecial(this.special)) { const nx = ['super', 'mine', 'flame'].find(k => this.hasSpecial(k)); if (nx) this.special = nx; }
+    if (this.special === 'super') {
+      if (pressed && this.supers > 0 && this.missileCd <= 0) {
+        this.supers--; this.missileCd = 0.8;
+        const mm = this.model.missileMuzzle;
+        const p = this.body.localToWorld(this._v.copy(mm).setY(mm.y - this.ch + 0.3));
+        const dir = this.muzzleDir(this._d); dir.y += 0.12; dir.normalize();
+        g.weapons.missile(p, dir, this, this.aimTarget || g.weapons.findTarget(this.pos, this.forward(), this, 0.5, 160), 115, true);
+        g.audio.play('missile', this.isPlayer ? 1 : g.volAt(this.pos)); g.audio.play('turbo', this.isPlayer ? 0.8 : g.volAt(this.pos) * 0.6);
+        if (this.isPlayer) g.hud.toast('SKYFALL AWAY!', '#d9b8ff');
+      }
+    } else if (this.special === 'mine') {
       if (!held || this.mineCd > 0 || this.mines <= 0) { if (held && this.mines <= 0 && this.isPlayer && this.mineCd <= 0) { g.audio.play('empty'); this.mineCd = 0.4; } return; }
       this.mineCd = 0.6; this.mines--;
       const p = this.pos.clone().addScaledVector(this.forward(this._d), -(this.half.z + 0.9));
@@ -505,7 +519,10 @@ export class Car {
       this.flaming = held && this.fuel > 0 && this.mode === 'drive';
     }
   }
-  cycleSpecial() { this.special = this.special === 'mine' ? 'flame' : 'mine'; }
+  cycleSpecial() {
+    const order = ['mine', 'flame', 'super'], i = order.indexOf(this.special);
+    for (let k = 1; k <= 3; k++) { const n = order[(i + k) % 3]; if (this.hasSpecial(n)) { this.special = n; return; } }
+  }
 
   update(dt) {
     const g = this.game;
@@ -515,12 +532,19 @@ export class Car {
     this.physics(dt);
     this.syncVisual(dt);
     this.flaming = false;
+    const pm = this.input.missile, ps = this.input.special;
     if (this.alive && g.state === 'play' && this.mode !== 'righting') {
       if (this.input.mg) this.fireMG(this.aimTarget);
-      if (this.input.missile) this.fireMissile(this.aimTarget);
-      this.useSpecial(this.input.special);
+      // player missiles fire once per press (holding MSL no longer empties the pod)
+      if (this.isPlayer) {
+        // one missile per press; a press during the short cooldown is buffered instead of dropped
+        if (this.input.missile && !this.prevMissile) this.missileQueued = this.missileCd < 0.6 ? 0.6 : 0;
+        if (this.missileQueued > 0) { this.missileQueued -= dt; if (this.missileCd <= 0) { this.fireMissile(this.aimTarget); this.missileQueued = 0; } }
+      } else if (this.input.missile) this.fireMissile(this.aimTarget);
+      this.useSpecial(this.input.special, this.input.special && !this.prevSpecial);
       if (this.flaming) g.weapons.flame(this, dt);
     }
+    this.prevMissile = pm; this.prevSpecial = ps;
     if (this.burning > 0 && this.alive) {
       this.burning -= dt;
       this.damage(5 * dt, this.burnBy);
@@ -547,64 +571,142 @@ export class Car {
   }
 
   // ---------------- AI ----------------
+  // States: roam (patrol the map), hunt (track & flank a target), retreat (go heal), plus missile dodging.
   think(dt) {
-    const g = this.game, W = g.world, s = this.stats;
-    const ai = this.ai ||= { t: 0, target: null, stuck: 0, rev: 0, revSteer: 1, burst: 1, burstOn: true, mcd: 4 + Math.random() * 4, los: false, goal: null, chaser: null };
-    ai.t -= dt;
+    const g = this.game, W = g.world, s = this.stats, D = g.diff;
+    const ai = this.ai ||= { t: Math.random() * 0.2, state: 'roam', target: null, stuck: 0, rev: 0, revSteer: 1, burst: 1, burstOn: true,
+      mcd: D.missileCd[0] + Math.random() * D.missileCd[1], los: false, goal: new THREE.Vector3(), hasGoal: false, path: null, pi: 0, pathT: 0,
+      side: Math.random() < 0.5 ? -1 : 1, lastSeen: new THREE.Vector3(), lastSeenT: -99, roamT: 0, threat: null, dodgeT: 0, dodgeDir: 1, chaser: null, item: null };
+    ai.t -= dt; ai.pathT -= dt; ai.roamT -= dt; ai.dodgeT -= dt;
+    const me = this.center(this._w);
     if (ai.t <= 0) {
-      ai.t = 0.15 + Math.random() * 0.05;
-      let best = null, bs = Infinity, chaser = null, cd = 26;
+      ai.t = 0.16 + Math.random() * 0.08;
+      // --- perception & target choice
+      let best = null, bs = -Infinity, chaser = null, cd = 26;
       const fwd = this.forward(this._d);
       for (const c of g.cars) {
         if (c === this || !c.alive) continue;
-        let d = c.pos.distanceTo(this.pos);
-        // someone right behind us? (mine bait)
-        const bx = c.pos.x - this.pos.x, bz = c.pos.z - this.pos.z;
-        if (d < cd && (bx * fwd.x + bz * fwd.z) / (d || 1) < -0.8) { cd = d; chaser = c; }
-        if (c === this.lastAttacker) d *= 0.6;
-        if (d < bs) { bs = d; best = c; }
+        const dx = c.pos.x - this.pos.x, dz = c.pos.z - this.pos.z, d = Math.hypot(dx, dz);
+        if (d < cd && (dx * fwd.x + dz * fwd.z) / (d || 1) < -0.8) { cd = d; chaser = c; }
+        const recentHit = c === this.lastAttacker && g.time - (this.hitT || -99) < 6;
+        const known = c === ai.target && g.time - ai.lastSeenT < 6;
+        if (d > D.sight && !recentHit && !known) continue;
+        const seen = d < 40 || recentHit || W.segmentClear(me, c.center(this._v));
+        if (!seen && !known) continue;
+        let score = -d;
+        if (recentHit) score += 70;
+        if (c === ai.target) score += 25;
+        if (c.isPlayer) { score += D.playerBias; if (c !== ai.target && g.huntersOnPlayer >= D.maxHunters) score -= 400; }
+        if (this.boss && c.isPlayer) score += 500;
+        if (score > bs) { bs = score; best = c; }
       }
-      ai.target = best; ai.chaser = chaser; ai.goal = null;
-      const want = this.hp < s.hp * 0.4 ? 'health' : (this.mines + this.fuel <= 0 ? 'special' : null);
-      if (want) {
-        let bd = want === 'health' ? 75 : 35;
-        for (const p of g.pickups.items) if (p.active && (want === 'health' ? p.type === 'health' : (p.type === 'mine' || p.type === 'flame'))) { const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); if (d < bd) { bd = d; ai.goal = p; } }
+      ai.chaser = chaser;
+      ai.target = best;
+      ai.los = false;
+      if (best) {
+        ai.los = W.segmentClear(me, best.center(this._v));
+        if (ai.los || best.pos.distanceTo(this.pos) < 40) { ai.lastSeen.copy(best.pos); ai.lastSeenT = g.time; }
       }
-      ai.los = best ? W.segmentClear(this.center(), best.center()) : false;
+      // --- incoming missile?
+      ai.threat = null;
+      for (const m of g.weapons.missiles) {
+        if (m.owner === this || m.target !== this) continue;
+        const d = m.p.distanceTo(this.pos);
+        if (d < 32 && Math.random() < D.dodge) { ai.threat = m; if (ai.dodgeT <= 0) { ai.dodgeT = 0.8; const rx = -Math.cos(this.heading), rz = Math.sin(this.heading); ai.dodgeDir = (m.dir.x * rx + m.dir.z * rz) > 0 ? -1 : 1; } }
+      }
+      // --- state machine
+      const frac = this.hp / s.hp;
+      const healthItems = g.pickups.items.filter(p => p.active && p.type === 'health' && !(ai.bad && ai.bad.get(p) > g.time));
+      if (ai.state === 'retreat' && (frac > 0.75 || !healthItems.length)) ai.state = 'roam';
+      if (frac < D.retreatAt && healthItems.length && !this.boss) ai.state = 'retreat';
+      else if (ai.state !== 'retreat') ai.state = best ? 'hunt' : 'roam';
+      // --- goal
+      const prevGoal = this._v.copy(ai.goal);
+      if (ai.state === 'retreat') {
+        let bd = Infinity; for (const p of healthItems) { const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z) + Math.abs(p.y - this.pos.y) * 8; if (d < bd) { bd = d; ai.goal.set(p.x, p.y, p.z); ai.item = p; } }
+      } else if (ai.state === 'hunt') {
+        const t = best, d = t.pos.distanceTo(this.pos);
+        if (ai.los && d < 75) {
+          // flank: aim for a point beside/behind the target instead of straight at it
+          const tf = t.forward(this._v), rx = -tf.z, rz = tf.x;
+          const fl = d > 24 ? Math.min(18, d * 0.35) * D.flank : 0;
+          ai.goal.set(t.pos.x + rx * fl * ai.side - tf.x * fl * 0.5 + t.vel.x * 0.6, t.pos.y, t.pos.z + rz * fl * ai.side - tf.z * fl * 0.5 + t.vel.z * 0.6);
+          if (Math.random() < 0.01) ai.side *= -1;
+        } else ai.goal.copy(ai.lastSeen);
+        // detour for a nearby special / super pickup
+        for (const p of g.pickups.items) if (p.active && (p.type === 'super' || (p.type !== 'health' && p.type !== 'ammo' && p.type !== 'turbo' && this.mines + this.fuel <= 0)) && Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < (p.type === 'super' ? 70 : 30) && !(ai.bad && ai.bad.get(p) > g.time)) { ai.goal.set(p.x, p.y, p.z); ai.item = p; break; }
+      } else {
+        if (!ai.hasGoal || ai.roamT <= 0 || Math.hypot(ai.goal.x - this.pos.x, ai.goal.z - this.pos.z) < 14) {
+          ai.roamT = 20 + Math.random() * 15;
+          let item = null;
+          if (Math.random() < 0.5) { let bd = 140; ai.item = null; for (const p of g.pickups.items) { if (!p.active || p.type === 'ammo' || (ai.bad && ai.bad.get(p) > g.time)) continue; const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); if (d < bd && d > 10) { bd = d; item = p; } } }
+          if (item) { ai.goal.set(item.x, item.y, item.z); ai.item = item; }
+          else if (Math.random() < D.hunt && g.player?.alive) ai.goal.set(g.player.pos.x + (Math.random() - 0.5) * 60, g.player.pos.y, g.player.pos.z + (Math.random() - 0.5) * 60); // drift towards the action
+          else ai.goal.copy(W.randomWalkable());
+          ai.hasGoal = true;
+        }
+      }
+      // --- path planning (A* on the nav grid), replanned periodically or when the goal moves a lot
+      const gd = Math.hypot(ai.goal.x - this.pos.x, ai.goal.z - this.pos.z);
+      if (ai.pathT <= 0 || prevGoal.distanceTo(ai.goal) > 20 || !ai.path) {
+        ai.pathT = 1.0 + Math.random() * 0.6;
+        const direct = gd < 50 && Math.abs(ai.goal.y - this.pos.y) < 1.2 && W.segmentClear(me, this._v.set(ai.goal.x, ai.goal.y + 0.9, ai.goal.z));
+        let path = direct ? [ai.goal.clone()] : W.findPath(this.pos, ai.goal);
+        if (!path) { // unreachable: blacklist the pickup for a while / pick a new roam goal / fall back to street level
+          if (ai.item) { (ai.bad ||= new Map()).set(ai.item, g.time + 15); ai.item = null; }
+          ai.hasGoal = false; ai.roamT = 0;
+          path = W.findPath(this.pos, this._v.set(ai.goal.x, 0, ai.goal.z)) || [ai.goal.clone()];
+        }
+        ai.path = path; ai.pi = 0;
+      }
+      // advance & smooth: skip to the furthest visible waypoint (up to 5 ahead)
+      const P = ai.path;
+      while (ai.pi < P.length - 1 && Math.hypot(P[ai.pi].x - this.pos.x, P[ai.pi].z - this.pos.z) < 7) ai.pi++;
+      for (let j = Math.min(P.length - 1, ai.pi + 5); j > ai.pi; j--) {
+        if (Math.abs(P[j].y - this.pos.y) < 1.5 && W.segmentClear(me, this._v.set(P[j].x, P[j].y + 0.9, P[j].z), 2)) { ai.pi = j; break; }
+      }
     }
     const inp = this.input, t = ai.target;
     inp.mg = inp.missile = inp.turbo = inp.handbrake = inp.special = false;
     this.aimTarget = t;
     if (this.mode !== 'drive') { inp.throttle = 0; inp.steer = 0; return; }
-    if (!t) { inp.throttle = 0.4; inp.steer = 0.3; return; }
-    const gx = ai.goal ? ai.goal.x : t.pos.x + t.vel.x * 0.5, gz = ai.goal ? ai.goal.z : t.pos.z + t.vel.z * 0.5;
+    // --- steering
+    const wp = ai.path ? ai.path[Math.min(ai.pi, ai.path.length - 1)] : ai.goal;
+    const close = t && ai.state === 'hunt' && ai.los && t.pos.distanceTo(this.pos) < 24;
+    const gx = close ? t.pos.x + t.vel.x * 0.4 : wp.x, gz = close ? t.pos.z + t.vel.z * 0.4 : wp.z;
     const dx = gx - this.pos.x, dz = gz - this.pos.z, dist = Math.hypot(dx, dz);
     const diff = wrap(Math.atan2(dx, dz) - this.heading);
     let steer = Math.max(-1, Math.min(1, -diff * 2.2));
     let throttle = Math.abs(diff) > 1.8 && dist < 30 ? 0.55 : 1;
+    if (ai.state === 'roam') throttle *= 0.8;
     const sp = Math.abs(this.vfCached || 0), look = 5 + sp * 0.45, lim = this.pos.y + 0.75;
-    const probe = (off, d) => W.heightAt(this.pos.x + Math.sin(this.heading + off) * d, this.pos.z + Math.cos(this.heading + off) * d) > lim;
+    const probe = (off, d) => W.heightAt(this.pos.x + Math.sin(this.heading + off) * d, this.pos.z + Math.cos(this.heading + off) * d, this.pos.y) > lim;
     const fC = probe(0, look), fL = probe(0.5, look * 0.8), fR = probe(-0.5, look * 0.8);
     if (fC) { steer = fL && !fR ? 1 : !fL && fR ? -1 : (diff > 0 ? -1 : 1); throttle = 0.7; }
     else { if (fL) steer += 0.6; if (fR) steer -= 0.6; }
-    // avoid live mines
     for (const m of g.weapons.mines) { if (!m.armed) continue; const mx = m.p.x - this.pos.x, mz = m.p.z - this.pos.z, md = Math.hypot(mx, mz); if (md < 12 && md > 0.1) { const a = wrap(Math.atan2(mx, mz) - this.heading); if (Math.abs(a) < 0.5) steer += a > 0 ? 0.8 : -0.8; } }
+    if (ai.dodgeT > 0 && ai.threat) { steer = ai.dodgeDir; throttle = 1; inp.turbo = this.turbo > 0.15; inp.handbrake = ai.dodgeT > 0.55; }
     if (ai.rev > 0) { ai.rev -= dt; throttle = -1; steer = ai.revSteer; }
     else {
       if (sp < 2.2 && throttle > 0) ai.stuck += dt; else ai.stuck = Math.max(0, ai.stuck - dt * 2);
-      if (ai.stuck > 0.9) { ai.rev = 0.9 + Math.random() * 0.6; ai.revSteer = steer > 0 ? -1 : 1; ai.stuck = 0; }
+      if (ai.stuck > 0.9) { ai.rev = 0.9 + Math.random() * 0.6; ai.revSteer = steer > 0 ? -1 : 1; ai.stuck = 0; ai.pathT = 0; }
     }
     inp.throttle = throttle; inp.steer = Math.max(-1, Math.min(1, steer));
+    if (!inp.turbo) inp.turbo = this.turbo > 0.4 && Math.abs(diff) < 0.2 && dist > 40 && (ai.state !== 'roam');
+    if (!t) return;
+    // --- combat
     const tdx = t.pos.x - this.pos.x, tdz = t.pos.z - this.pos.z, td = Math.hypot(tdx, tdz);
-    const aim = Math.abs(wrap(Math.atan2(tdx, tdz) - this.heading));
-    inp.turbo = td > 45 && aim < 0.25 && this.turbo > 0.4 && !ai.goal;
+    const lead = td / 170;
+    const aim = Math.abs(wrap(Math.atan2(tdx + t.vel.x * lead, tdz + t.vel.z * lead) - this.heading));
     ai.burst -= dt;
-    if (ai.burst <= 0) { ai.burstOn = !ai.burstOn; ai.burst = ai.burstOn ? 0.8 + Math.random() * 1.0 : 0.7 + Math.random() * 1.0; }
-    inp.mg = ai.los && td < 55 && aim < 0.2 && ai.burstOn && g.time > 3;
+    if (ai.burst <= 0) { ai.burstOn = !ai.burstOn; ai.burst = ai.burstOn ? D.burst[0] + Math.random() * D.burst[1] : D.pause[0] + Math.random() * D.pause[1]; }
+    const canShoot = g.time > D.grace && ai.los;
+    inp.mg = canShoot && td < D.mgRange && aim < D.aimCone && ai.burstOn;
     ai.mcd -= dt;
-    if (ai.mcd <= 0 && ai.los && td < 80 && td > 8 && aim < 0.4 && g.time > 8) { inp.missile = true; ai.mcd = 7 + Math.random() * 6; }
-    if (this.fuel > 0 && td < 12 && aim < 0.35 && ai.los) { this.special = 'flame'; inp.special = true; }
-    else if (this.mines > 0 && ai.chaser && g.time > 5) { this.special = 'mine'; inp.special = Math.random() < 0.05; }
+    if (ai.mcd <= 0 && canShoot && td < 95 && td > 8 && aim < 0.5 && g.time > D.grace + 3) { inp.missile = true; ai.mcd = (D.missileCd[0] + Math.random() * D.missileCd[1]) * (this.boss ? 0.45 : 1); }
+    if (this.supers > 0 && canShoot && td < 110 && aim < 0.4) { this.special = 'super'; inp.special = true; }
+    else if (this.fuel > 0 && td < 13 && aim < 0.35 && ai.los) { this.special = 'flame'; inp.special = true; }
+    else if (this.mines > 0 && ai.chaser && g.time > 5) { this.special = 'mine'; inp.special = Math.random() < 0.06; }
   }
 
   dispose() { this.game.scene.remove(this.group); }

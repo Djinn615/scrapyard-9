@@ -1,49 +1,87 @@
 import * as THREE from 'three';
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as T from './textures.js';
 
-export const HALF = 95;          // inner wall face
-const GROUND = 196;
-const PLAZA = 13;                // plaza half-size
+// v3 map: 560 x 560 m city with five zones joined by boulevards (v2 was a 190 x 190 m arena).
+export const HALF = 280;                 // inner face of the boundary wall
+const CELL = 16, GN = Math.ceil((HALF * 2) / CELL) + 2;
+const CHUNK = 200;
+const NAV = 7, NN = Math.ceil((HALF * 2) / NAV);
+
+export const ZONES = [
+  { name: 'DOWNTOWN', x0: -270, x1: -40, z0: 40, z1: 270, col: '#2ae8ff', lx: -160, lz: 160 },
+  { name: 'SCRAPYARD', x0: 40, x1: 270, z0: 40, z1: 270, col: '#ffb02a', lx: 160, lz: 160 },
+  { name: 'FREEWAY', x0: 40, x1: 270, z0: -270, z1: -40, col: '#ff3a8a', lx: 160, lz: -200 },
+  { name: 'PARKING GARAGE', x0: -270, x1: -40, z0: -270, z1: -40, col: '#b066ff', lx: -160, lz: -215 },
+  { name: 'TUNNEL', x0: -210, x1: -100, z0: -20, z1: 20, col: '#9fdcff', lx: -155, lz: 0 },
+  { name: 'PLAZA', x0: -48, x1: 48, z0: -48, z1: 48, col: '#ffffff', lx: 0, lz: 0 },
+];
 
 export class World {
   constructor(scene) {
     this.scene = scene;
-    this.solids = [];
-    this.ramps = [];
-    this.pickupSpots = [];
-    this.fireSpots = [];
-    this.animated = [];
-    this.mapShapes = [];
+    this.shapes = []; this.mapShapes = []; this.roads = [];
+    this.grid = Array.from({ length: GN * GN }, () => []);
+    this.pickupSpots = []; this.fireSpots = []; this.animated = []; this.propSpots = []; this.spawns = [];
+    this.batches = new Map(); this.chunks = []; this.statics = {};
+    this.r = T.rng(909);
     this.build();
+    this.buildNav();
   }
 
-  // ---------- queries ----------
-  _local(o, x, z) {
-    const dx = x - o.x, dz = z - o.z;
-    return [dx * o.c - dz * o.s, dx * o.s + dz * o.c];
+  // ------------------------------------------------------------------ queries
+  _local(o, x, z) { const dx = x - o.x, dz = z - o.z; return [dx * o.c - dz * o.s, dx * o.s + dz * o.c]; }
+  _cell(x, z) {
+    const i = Math.floor((x + HALF) / CELL) + 1, j = Math.floor((z + HALF) / CELL) + 1;
+    if (i < 0 || j < 0 || i >= GN || j >= GN) return null;
+    return this.grid[j * GN + i];
   }
-  heightAt(x, z) {
-    if (x > HALF || x < -HALF || z > HALF || z < -HALF) return 100;
-    let h = 0;
-    for (const o of this.solids) {
-      if (Math.abs(x - o.x) > o.r || Math.abs(z - o.z) > o.r) continue;
-      const [lx, lz] = this._local(o, x, z);
-      if (Math.abs(lx) <= o.hx && Math.abs(lz) <= o.hz && o.h > h) h = o.h;
-    }
-    for (const o of this.ramps) {
-      if (Math.abs(x - o.x) > o.r || Math.abs(z - o.z) > o.r) continue;
-      const [lx, lz] = this._local(o, x, z);
-      if (Math.abs(lx) <= o.hx && Math.abs(lz) <= o.hz) {
-        const rh = o.h * (lx + o.hx) / (2 * o.hx);
-        if (rh > h) h = rh;
-      }
+  // top & bottom of shape o at (x,z), or null if outside its footprint
+  _span(o, x, z, out) {
+    const [lx, lz] = this._local(o, x, z);
+    if (Math.abs(lx) > o.hx || Math.abs(lz) > o.hz) return false;
+    if (o.ramp) { const t = (lx + o.hx) / (2 * o.hx); out.top = o.lo + (o.hi - o.lo) * t; out.bot = o.th === Infinity ? 0 : out.top - o.th; }
+    else { out.top = o.top; out.bot = o.bot; }
+    return true;
+  }
+  inBounds(x, z) { return x > -HALF && x < HALF && z > -HALF && z < HALF; }
+  // highest surface that a car at height y would collide with (decks it fits under are ignored)
+  heightAt(x, z, y = Infinity) {
+    if (!this.inBounds(x, z)) return 100;
+    const cell = this._cell(x, z), sp = this._sp; let h = 0;
+    for (const o of cell) {
+      if (o.dead || !this._span(o, x, z, sp)) continue;
+      if (sp.bot > 0.05 && sp.bot >= y + 1.6) continue;
+      if (sp.top > h) h = sp.top;
     }
     return h;
   }
-  // true if a point in 3D is inside geometry
-  solidAt(x, y, z) { return y < this.heightAt(x, z); }
-  // line of sight between two points (sampled)
+  // surface a car at height y stands on (it can step up 0.9 m)
+  floorAt(x, z, y) {
+    if (!this.inBounds(x, z)) return 0;
+    const cell = this._cell(x, z), sp = this._sp; let h = 0;
+    for (const o of cell) {
+      if (o.dead || !this._span(o, x, z, sp)) continue;
+      if (sp.top <= y + 0.9 && sp.top > h) h = sp.top;
+    }
+    return h;
+  }
+  // lowest overhead surface above y (deck undersides)
+  ceilAt(x, z, y) {
+    if (!this.inBounds(x, z)) return Infinity;
+    const cell = this._cell(x, z), sp = this._sp; let c = Infinity;
+    for (const o of cell) {
+      if (o.dead || !this._span(o, x, z, sp)) continue;
+      if (sp.bot > y + 0.3 && sp.bot < c) c = sp.bot;
+    }
+    return c;
+  }
+  solidAt(x, y, z) {
+    if (!this.inBounds(x, z)) return y < 100;
+    const cell = this._cell(x, z), sp = this._sp;
+    for (const o of cell) { if (!o.dead && this._span(o, x, z, sp) && y >= sp.bot && y < sp.top) return true; }
+    return false;
+  }
   segmentClear(a, b, step = 1.5) {
     const d = a.distanceTo(b), n = Math.max(1, Math.ceil(d / step));
     for (let i = 1; i < n; i++) {
@@ -52,246 +90,573 @@ export class World {
     }
     return true;
   }
+  zoneAt(x, z) {
+    for (let i = ZONES.length - 1; i >= 0; i--) { const Z = ZONES[i]; if (x >= Z.x0 && x <= Z.x1 && z >= Z.z0 && z <= Z.z1) return Z; }
+    return null;
+  }
 
-  // ---------- construction helpers ----------
-  addSolid(x, z, w, d, h, rot = 0) {
-    const o = { x, z, hx: w / 2, hz: d / 2, h, rot, c: Math.cos(rot), s: Math.sin(rot) };
+  // ------------------------------------------------------------------ shapes
+  _register(o, map = true) {
     o.r = Math.hypot(o.hx, o.hz) + 0.01;
-    this.solids.push(o);
-    this.mapShapes.push(o);
+    this.shapes.push(o); if (map) this.mapShapes.push(o);
+    const i0 = Math.floor((o.x - o.r + HALF) / CELL) + 1, i1 = Math.floor((o.x + o.r + HALF) / CELL) + 1;
+    const j0 = Math.floor((o.z - o.r + HALF) / CELL) + 1, j1 = Math.floor((o.z + o.r + HALF) / CELL) + 1;
+    for (let j = Math.max(0, j0); j <= Math.min(GN - 1, j1); j++) for (let i = Math.max(0, i0); i <= Math.min(GN - 1, i1); i++) this.grid[j * GN + i].push(o);
     return o;
   }
-  // ramp rising along world direction (dx,dz)
-  addRamp(x, z, length, width, h, dx, dz) {
+  addSolid(x, z, w, d, top, rot = 0, bot = 0, map = true) {
+    return this._register({ x, z, hx: w / 2, hz: d / 2, top, bot, rot, c: Math.cos(rot), s: Math.sin(rot) }, map);
+  }
+  // ramp rising from height lo to hi along world direction (dx,dz); th = slab thickness (Infinity = solid to the ground)
+  addRamp(x, z, length, width, lo, hi, dx, dz, { th = Infinity, mat = 'ramp', lip = true } = {}) {
     const rot = Math.atan2(-dz, dx);
-    const o = { x, z, hx: length / 2, hz: width / 2, h, rot, c: Math.cos(rot), s: Math.sin(rot), ramp: true };
-    o.r = Math.hypot(o.hx, o.hz) + 0.01;
-    this.ramps.push(o);
-    this.mapShapes.push(o);
-    const shape = new THREE.Shape();
-    shape.moveTo(-o.hx, 0); shape.lineTo(o.hx, 0); shape.lineTo(o.hx, h); shape.closePath();
+    const o = this._register({ x, z, hx: length / 2, hz: width / 2, lo, hi, th, rot, c: Math.cos(rot), s: Math.sin(rot), ramp: true });
+    const hx = length / 2, shape = new THREE.Shape();
+    if (th === Infinity) { shape.moveTo(-hx, 0); shape.lineTo(hx, 0); shape.lineTo(hx, hi); shape.lineTo(-hx, lo); }
+    else { shape.moveTo(-hx, lo - th); shape.lineTo(hx, hi - th); shape.lineTo(hx, hi); shape.lineTo(-hx, lo); }
+    shape.closePath();
     const g = new THREE.ExtrudeGeometry(shape, { depth: width, bevelEnabled: false });
     g.translate(0, 0, -width / 2);
-    // planar UVs on the slope
     const pos = g.attributes.position, uv = g.attributes.uv;
     for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / 4, pos.getZ(i) / 4);
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, this.mat.ramp);
-    m.position.set(x, 0, z); m.rotation.y = rot;
-    m.castShadow = m.receiveShadow = true;
-    this.scene.add(m);
-    // glowing chevrons on the lip edge
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.12, width * 0.96), this.mat.neonOrange);
-    lip.position.set(o.hx - 0.15, h + 0.04, 0);
-    m.add(lip);
+    g.applyMatrix4(new THREE.Matrix4().makeRotationY(rot)); g.translate(x, 0, z);
+    this.addGeo(g, mat);
+    if (lip) {
+      const l = new THREE.BoxGeometry(0.25, 0.12, width * 0.96); l.translate(hx - 0.15, hi + 0.04, 0);
+      l.applyMatrix4(new THREE.Matrix4().makeRotationY(rot)); l.translate(x, 0, z);
+      this.addGeo(l, 'neonOrange', false);
+      const l2 = new THREE.BoxGeometry(0.25, 0.08, width * 0.96); l2.translate(-hx + 0.3, lo + 0.03, 0);
+      l2.applyMatrix4(new THREE.Matrix4().makeRotationY(rot)); l2.translate(x, 0, z);
+      this.addGeo(l2, 'neonOrange', false);
+    }
     return o;
   }
-  box(x, y, z, w, h, d, mat, rot = 0, rounded = 0) {
-    const g = rounded ? new RoundedBoxGeometry(w, h, d, 2, rounded) : new THREE.BoxGeometry(w, h, d);
-    const m = new THREE.Mesh(g, mat);
-    m.position.set(x, y, z); m.rotation.y = rot;
-    m.castShadow = m.receiveShadow = true;
-    this.scene.add(m);
-    return m;
+
+  // ------------------------------------------------------------------ geometry batching
+  addGeo(g, mat, shadow = true) {
+    const geo = g.index ? g.toNonIndexed() : g;
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    geo.clearGroups();
+    geo.computeBoundingBox();
+    const c = geo.boundingBox.getCenter(new THREE.Vector3());
+    const ci = Math.floor((c.x + HALF + 60) / CHUNK), cj = Math.floor((c.z + HALF + 60) / CHUNK);
+    const key = `${mat}|${shadow ? 1 : 0}|${ci},${cj}`;
+    let b = this.batches.get(key); if (!b) this.batches.set(key, (b = { mat, shadow, geos: [] }));
+    b.geos.push(geo);
+  }
+  // box with world-scaled UVs (tile = metres per texture repeat). faces: [+x,-x,+y,-y,+z,-z]
+  boxGeo(w, h, d, tile = 4, unit = false) {
+    const g = new THREE.BoxGeometry(w, h, d);
+    if (!unit) {
+      const uv = g.attributes.uv, dims = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]];
+      const tu = Array.isArray(tile) ? tile[0] : tile, tv = Array.isArray(tile) ? tile[1] : tile;
+      for (let i = 0; i < uv.count; i++) { const f = Math.floor(i / 4); uv.setXY(i, uv.getX(i) * dims[f][0] / tu, uv.getY(i) * dims[f][1] / tv); }
+    }
+    return g.toNonIndexed();
+  }
+  _faces(g, faces) {
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal', 'uv']) {
+      const a = g.attributes[name], n = a.itemSize, arr = new Float32Array(faces.length * 6 * n);
+      faces.forEach((f, k) => arr.set(a.array.subarray(f * 6 * n, (f + 1) * 6 * n), k * 6 * n));
+      out.setAttribute(name, new THREE.BufferAttribute(arr, n));
+    }
+    return out;
+  }
+  // visual box; mat = material key or {side, top}
+  box(x, y, z, w, h, d, mat, rot = 0, tile = 4, shadow = true, unit = false) {
+    const g = this.boxGeo(w, h, d, tile, unit);
+    const m4 = new THREE.Matrix4().makeRotationY(rot).setPosition(x, y, z);
+    if (typeof mat === 'string') { g.applyMatrix4(m4); this.addGeo(g, mat, shadow); return; }
+    const sides = this._faces(g, [0, 1, 4, 5]), top = this._faces(g, [2]);
+    sides.applyMatrix4(m4); top.applyMatrix4(m4);
+    this.addGeo(sides, mat.side, shadow); this.addGeo(top, mat.top, shadow);
+  }
+  // solid block + visual
+  block(x, z, w, d, h, mat, rot = 0, tile = 4, bot = 0) {
+    this.addSolid(x, z, w, d, h, rot, bot);
+    this.box(x, bot + (h - bot) / 2, z, w, h - bot, d, mat, rot, tile);
+  }
+  deck(x, z, w, d, top, th, mat = { side: 'concrete', top: 'deckTop' }) {
+    this.addSolid(x, z, w, d, top, 0, top - th);
+    this.box(x, top - th / 2, z, w, th, d, mat, 0, 4);
+    // underside
+    const u = this.boxGeo(w, 0.01, d, 6); const f = this._faces(u, [3]); f.translate(x, top - th, z); this.addGeo(f, 'dark', false);
+  }
+  paint(x, z, w, d, mat = 'paintW', y = 0.025) {
+    const g = new THREE.PlaneGeometry(w, d); g.rotateX(-Math.PI / 2); g.translate(x, y, z); this.addGeo(g, mat, false);
+  }
+  sign(text, color, x, y, z, w, h, faceX, faceZ) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: T.skylineSign(text, color), transparent: true, blending: THREE.AdditiveBlending, color: new THREE.Color(1.8, 1.8, 1.8), depthWrite: false }));
+    m.position.set(x, y, z); m.lookAt(x + faceX, y, z + faceZ); this.scene.add(m);
+    this.lodObjs.push(m);
+  }
+  pick(x, z, type, y = Infinity) { this.pickupSpots.push({ x, z, type, ylevel: y }); }
+  prop(type, x, z, y = Infinity, rot = 0) { this.propSpots.push({ type, x, z, ylevel: y, rot }); }
+
+  finalize() {
+    for (const b of this.batches.values()) {
+      const g = mergeGeometries(b.geos, false);
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, this.mat[b.mat]);
+      m.castShadow = b.shadow; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
+      this.scene.add(m); this.chunks.push(m);
+      for (const x of b.geos) x.dispose();
+    }
+    this.batches.clear();
+  }
+  // distance culling for chunks & signs (frustum culling handles the rest)
+  setDrawDistance(d) { this.drawDist = d; }
+  cull(cam) {
+    const d = this.drawDist || 400;
+    for (const m of this.chunks) { const s = m.geometry.boundingSphere; m.visible = s.center.distanceTo(cam) - s.radius < d; }
+    for (const m of this.lodObjs) m.visible = m.position.distanceTo(cam) < d;
   }
 
+  // ------------------------------------------------------------------ build
   build() {
-    const S = this.scene;
-    const concrete = T.concreteTexture(11, '#7a7b7e');
-    concrete.wrapS = concrete.wrapT = THREE.RepeatWrapping;
-    const darkConcrete = T.concreteTexture(12, '#4d4f54');
-    darkConcrete.wrapS = darkConcrete.wrapT = THREE.RepeatWrapping;
-    const rampTex = T.concreteTexture(14, '#5c5852');
-    rampTex.wrapS = rampTex.wrapT = THREE.RepeatWrapping;
+    const S = this.scene, r = this.r;
+    this.lodObjs = [];
+    const rep = (t, n = 1) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(n, n); return t; };
+    const concrete = rep(T.concreteTexture(11, '#7a7b7e')), dark = rep(T.concreteTexture(12, '#4d4f54')), rampTex = rep(T.concreteTexture(14, '#5c5852'));
+    const roofT = rep(T.concreteTexture(15, '#3e4045')), walk = rep(T.concreteTexture(16, '#8d8b86')), deckT = rep(T.concreteTexture(17, '#55575c'));
+    const wins = [1, 2, 3].map(i => rep(T.windowsTexture(i)));
+    const bld = wins.map((w, i) => new THREE.MeshStandardMaterial({ color: [0x1b1f27, 0x221d1c, 0x1a2024][i], roughness: 0.6, metalness: 0.35, emissive: 0xffffff, emissiveMap: w, emissiveIntensity: 0.85 }));
     this.mat = {
       concrete: new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.92 }),
-      dark: new THREE.MeshStandardMaterial({ map: darkConcrete, roughness: 0.9 }),
+      dark: new THREE.MeshStandardMaterial({ map: dark, roughness: 0.9 }),
       ramp: new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.8, metalness: 0.15 }),
+      roof: new THREE.MeshStandardMaterial({ map: roofT, roughness: 0.85 }),
+      walk: new THREE.MeshStandardMaterial({ map: walk, roughness: 0.9 }),
+      deckTop: new THREE.MeshStandardMaterial({ map: deckT, roughness: 0.8 }),
       metal: new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.45, metalness: 0.85 }),
+      rust: new THREE.MeshStandardMaterial({ color: 0x5a3a26, roughness: 0.8, metalness: 0.5 }),
+      yellow: new THREE.MeshStandardMaterial({ color: 0xc89a1a, roughness: 0.55, metalness: 0.5 }),
+      bld0: bld[0], bld1: bld[1], bld2: bld[2],
+      paintW: new THREE.MeshStandardMaterial({ color: 0xcfcfc8, roughness: 0.75, transparent: true, opacity: 0.75, polygonOffset: true, polygonOffsetFactor: -2 }),
+      paintY: new THREE.MeshStandardMaterial({ color: 0xd8a820, roughness: 0.75, transparent: true, opacity: 0.8, polygonOffset: true, polygonOffsetFactor: -2 }),
       neonCyan: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 2.6, 3.2) }),
       neonPink: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 0.35, 1.8) }),
       neonOrange: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 1.2, 0.2) }),
+      neonPurple: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.5, 3.4) }),
       lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.6, 3) }),
     };
+    this.cmats = {};
 
     // ground
-    const gTex = T.groundTexture(GROUND, HALF, PLAZA);
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND, GROUND),
-      new THREE.MeshStandardMaterial({ map: gTex, normalMap: T.asphaltNormal(), normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1.0, roughnessMap: T.puddleRoughness(GROUND, HALF, PLAZA), metalness: 0.0 }));
-    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
-    S.add(ground);
-    const outer = new THREE.Mesh(new THREE.PlaneGeometry(1400, 1400), new THREE.MeshStandardMaterial({ color: 0x1b1c20, roughness: 1 }));
+    const G = HALF * 2 + 20;
+    const gTex = rep(T.concreteTexture(31, '#36383d'), G / 10);
+    const nrm = T.asphaltNormal(); nrm.repeat.set(G / 6, G / 6);
+    const rough = rep(T.puddleRoughness(80, 0, -10), G / 80);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(G, G), new THREE.MeshStandardMaterial({ map: gTex, normalMap: nrm, normalScale: new THREE.Vector2(0.6, 0.6), roughness: 1, roughnessMap: rough }));
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; S.add(ground);
+    const outer = new THREE.Mesh(new THREE.PlaneGeometry(2600, 2600), new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 1 }));
     outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; S.add(outer);
 
+    this.buildRoads();
     this.buildWalls();
     this.buildPlaza();
-    this.buildYard();
+    this.buildDowntown();
+    this.buildScrapyard();
+    this.buildFreeway();
+    this.buildGarage();
+    this.buildTunnel();
     this.buildSkyline();
+    this.finalize();
 
-    // pickups: [x,z,type]
-    const P = [
-      [9, 9, 'missile'], [-9, -9, 'health'], [9, -9, 'flame'], [-9, 9, 'mine'],
-      [46, 0, 'health'], [-46, 0, 'missile'], [0, 42, 'ammo'], [0, -42, 'health'],
-      [74, 74, 'missile'], [-74, -74, 'mine'], [74, -74, 'health'], [-74, 74, 'ammo'],
-      [30, -30, 'turbo'], [-30, 30, 'health'], [-20, -66, 'mine'], [22, 62, 'flame'],
-      [60, 10, 'mine'], [-60, -8, 'flame'], [-14, -30, 'ammo'], [14, 30, 'turbo'],
-    ];
-    for (const [x, z, type] of P) this.pickupSpots.push({ x, z, y: this.heightAt(x, z), type });
+    for (const s of this.pickupSpots) s.y = this.floorAt(s.x, s.z, s.ylevel === Infinity ? 99 : s.ylevel);
+    for (const s of this.propSpots) s.y = this.floorAt(s.x, s.z, s.ylevel === Infinity ? 99 : s.ylevel);
+  }
+
+  buildRoads() {
+    // boulevards (N-S along x=0, E-W along z=0) with dashed yellow centre lines
+    const dash = (x0, z0, x1, z1, mat, len = 4, gap = 6) => {
+      const L = Math.hypot(x1 - x0, z1 - z0), ux = (x1 - x0) / L, uz = (z1 - z0) / L;
+      for (let t = 0; t < L; t += len + gap) {
+        const cx = x0 + ux * (t + len / 2), cz = z0 + uz * (t + len / 2);
+        this.paint(cx, cz, Math.abs(ux) > 0.5 ? len : 0.3, Math.abs(ux) > 0.5 ? 0.3 : len, mat);
+      }
+    };
+    for (const s of [-1, 1]) {
+      dash(0, s * 50, 0, s * 275, 'paintY'); dash(s * 50, 0, s * 275, 0, 'paintY');
+      for (const e of [-13, 13]) { this.paint(e, s * 162, 0.25, 226, 'paintW'); this.paint(s * 162, e, 226, 0.25, 'paintW'); }
+    }
+    this.roads.push([0, 0, 26, 560], [0, 0, 560, 26]);
+    // perimeter ring road markings
+    for (const s of [-1, 1]) { dash(-262, s * 268, 262, s * 268, 'paintW'); dash(s * 268, -262, s * 268, 262, 'paintW'); }
   }
 
   buildWalls() {
-    const H = 7, T2 = 3;
-    const wallTex = this.mat.concrete.map.clone(); wallTex.needsUpdate = true;
-    wallTex.repeat.set(30, 1.2);
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.9 });
-    const L = HALF * 2 + T2 * 2;
-    const defs = [[0, HALF + T2 / 2, L, T2], [0, -HALF - T2 / 2, L, T2], [HALF + T2 / 2, 0, T2, L], [-HALF - T2 / 2, 0, T2, L]];
-    for (const [x, z, w, d] of defs) {
-      this.box(x, H / 2, z, w, H, d, wallMat);
-      // neon strip on the inner top edge
-      const strip = new THREE.Mesh(new THREE.BoxGeometry(w > d ? w : 0.3, 0.25, w > d ? 0.3 : d), this.mat.neonCyan);
-      strip.position.set(x - Math.sign(x) * (T2 / 2), H - 0.6, z - Math.sign(z) * (T2 / 2));
-      this.scene.add(strip);
-      const strip2 = strip.clone(); strip2.material = this.mat.neonPink; strip2.position.y = 1.2; this.scene.add(strip2);
+    const H = 10, T2 = 4, L = HALF * 2 + T2 * 2;
+    for (const [x, z, w, d] of [[0, HALF + T2 / 2, L, T2], [0, -HALF - T2 / 2, L, T2], [HALF + T2 / 2, 0, T2, L], [-HALF - T2 / 2, 0, T2, L]]) {
+      this.addSolid(x, z, w, d, H, 0, 0, false);
+      this.box(x, H / 2, z, w, H, d, { side: 'concrete', top: 'dark' }, 0, [6, 6]);
+      const ix = x - Math.sign(x) * (T2 / 2 + 0.05), iz = z - Math.sign(z) * (T2 / 2 + 0.05);
+      this.box(ix, H - 0.8, iz, w > d ? w : 0.3, 0.3, w > d ? 0.3 : d, 'neonCyan', 0, 4, false);
+      this.box(ix, 1.2, iz, w > d ? w : 0.3, 0.2, w > d ? 0.3 : d, 'neonPink', 0, 4, false);
+      // hazard stripes on the inside face so the boundary reads clearly
+      for (let t = -HALF + 10; t < HALF; t += 20) {
+        if (w > d) this.box(t, 5.5, iz, 6, 0.6, 0.12, 'yellow', 0, 4, false); else this.box(ix, 5.5, t, 0.12, 0.6, 6, 'yellow', 0, 4, false);
+      }
     }
-    // neon billboards on the inner wall faces
-    const ads = [['SCRAPYARD 9', '#ff2a8a'], ['KRANK OIL', '#ffb02a'], ['NO RULES', '#2ae8ff'], ['JUNK KINGS', '#b066ff'], ['NITRO', '#2ae8ff'], ['WRECK IT', '#ff3a4a']];
+    const ads = [['SCRAPYARD 9', '#ff2a8a'], ['KRANK OIL', '#ffb02a'], ['NO RULES', '#2ae8ff'], ['JUNK KINGS', '#b066ff'], ['NITRO', '#2ae8ff'], ['WRECK IT', '#ff3a4a'], ['DEAD END', '#ffb02a'], ['LAST LAP', '#2ae8ff']];
     ads.forEach(([t, c], i) => {
-      const side = i % 4, off = (Math.floor(i / 4) ? 1 : -1) * 38 + (side % 2 ? 20 : 0);
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(16, 4), new THREE.MeshBasicMaterial({ map: T.skylineSign(t, c), transparent: true, blending: THREE.AdditiveBlending, color: new THREE.Color(1.8, 1.8, 1.8), depthWrite: false, fog: true }));
-      const inner = HALF - 0.05;
-      if (side === 0) m.position.set(off, 4.2, inner); else if (side === 1) m.position.set(inner, 4.2, off); else if (side === 2) m.position.set(off, 4.2, -inner); else m.position.set(-inner, 4.2, off);
-      m.lookAt(0, 4.2, 0); this.scene.add(m);
+      const side = i % 4, off = (i < 4 ? -1 : 1) * (60 + (i % 3) * 40), inner = HALF - 0.1;
+      const p = [[off, inner], [inner, off], [off, -inner], [-inner, off]][side];
+      this.sign(t, c, p[0], 7, p[1], 24, 6, -p[0], -p[1]);
     });
     // corner flood-light towers
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const x = sx * (HALF - 4), z = sz * (HALF - 4);
-      this.addSolid(x, z, 2, 2, 20);
-      this.box(x, 10, z, 1.6, 20, 1.6, this.mat.metal);
-      const head = this.box(x - sx * 1.2, 20, z - sz * 1.2, 4, 1.5, 1, this.mat.metal, Math.atan2(sx, sz));
-      const lamp = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.1), this.mat.lamp);
-      lamp.position.set(0, 0, -0.51); lamp.rotation.y = Math.PI; head.add(lamp);
-      head.lookAt(0, 0, 0);
+      const x = sx * (HALF - 5), z = sz * (HALF - 5);
+      this.block(x, z, 2, 2, 24, 'metal');
+      this.box(x - sx * 1.5, 24, z - sz * 1.5, 5, 1.6, 1.4, 'metal', Math.atan2(sx, sz));
+      this.box(x - sx * 2.3, 24, z - sz * 2.3, 4.4, 1.2, 0.1, 'lamp', Math.atan2(sx, sz), 4, false);
     }
   }
 
   buildPlaza() {
-    const h = 4;
-    this.addSolid(0, 0, PLAZA * 2, PLAZA * 2, h);
-    const top = this.mat.dark.clone(); top.map = this.mat.dark.map.clone(); top.map.repeat.set(4, 4); top.map.needsUpdate = true;
-    const side = this.mat.concrete.clone(); side.map = this.mat.concrete.map.clone(); side.map.repeat.set(5, 1); side.map.needsUpdate = true;
-    const plaza = new THREE.Mesh(new THREE.BoxGeometry(PLAZA * 2, h, PLAZA * 2), [side, side, top, top, side, side]);
-    plaza.position.y = h / 2; plaza.castShadow = plaza.receiveShadow = true; this.scene.add(plaza);
-    // neon trim around the plaza top
-    for (const [x, z, w, d] of [[0, PLAZA, PLAZA * 2, 0.3], [0, -PLAZA, PLAZA * 2, 0.3], [PLAZA, 0, 0.3, PLAZA * 2], [-PLAZA, 0, 0.3, PLAZA * 2]]) {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.2, d), this.mat.neonPink);
-      s.position.set(x, h + 0.05, z); this.scene.add(s);
-    }
-    // long ramps up north & south
-    this.addRamp(0, PLAZA + 9, 18, 12, h, 0, -1);
-    this.addRamp(0, -PLAZA - 9, 18, 12, h, 0, 1);
-    // centre pylon with spinning neon ring
-    this.addSolid(0, 0, 3, 3, h + 11);
-    this.box(0, h + 5.5, 0, 3, 11, 3, this.mat.metal, Math.PI / 4, 0.3);
-    for (let i = 0; i < 4; i++) {
-      const s = new THREE.Mesh(new THREE.BoxGeometry(0.15, 10, 0.15), i % 2 ? this.mat.neonCyan : this.mat.neonPink);
-      const a = i * Math.PI / 2;
-      s.position.set(Math.cos(a) * 2.13, h + 5.5, Math.sin(a) * 2.13); this.scene.add(s);
-    }
+    const h = 4, P = 13;
+    this.block(0, 0, P * 2, P * 2, h, { side: 'concrete', top: 'dark' }, 0, 6);
+    for (const [x, z, w, d] of [[0, P, P * 2, 0.3], [0, -P, P * 2, 0.3], [P, 0, 0.3, P * 2], [-P, 0, 0.3, P * 2]]) this.box(x, h + 0.05, z, w, 0.2, d, 'neonPink', 0, 4, false);
+    this.addRamp(0, P + 9, 18, 12, 0, h, 0, -1);
+    this.addRamp(0, -P - 9, 18, 12, 0, h, 0, 1);
+    this.block(0, 0, 3, 3, h + 11, 'metal', Math.PI / 4);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(4.5, 0.18, 8, 64), this.mat.neonCyan);
     ring.position.y = h + 12.5; ring.rotation.x = Math.PI / 2; this.scene.add(ring);
     const ring2 = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.14, 8, 64), this.mat.neonPink);
     ring2.position.y = h + 13.5; ring2.rotation.x = Math.PI / 2; this.scene.add(ring2);
     this.animated.push(t => { ring.rotation.y = t * 0.7; ring.rotation.x = Math.PI / 2 + Math.sin(t) * 0.25; ring2.rotation.x = Math.PI / 2 + Math.cos(t * 1.3) * 0.3; });
-    // pillars around plaza
-    for (const [x, z] of [[24, 24], [-24, 24], [24, -24], [-24, -24]]) {
-      this.addSolid(x, z, 2.4, 2.4, 9);
-      this.box(x, 4.5, z, 2.4, 9, 2.4, this.mat.concrete, 0, 0.15);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.25, 2.6), this.mat.neonOrange);
-      cap.position.set(x, 8.2, z); this.scene.add(cap);
+    for (const [x, z] of [[26, 26], [-26, 26], [26, -26], [-26, -26]]) {
+      this.block(x, z, 2.4, 2.4, 9, 'concrete');
+      this.box(x, 8.2, z, 2.6, 0.25, 2.6, 'neonOrange', 0, 4, false);
+    }
+    this.addRamp(36, 0, 8, 6, 0, 2.2, 1, 0); this.addRamp(-36, 0, 8, 6, 0, 2.2, -1, 0);
+    this.pick(8, 8, 'missile', 9); this.pick(-8, -8, 'health', 9);
+    this.pick(34, 34, 'ammo'); this.pick(-34, 34, 'mine'); this.pick(34, -34, 'flame'); this.pick(-34, -34, 'turbo');
+    for (const [x, z] of [[18, 40], [-18, 40], [40, -18], [-40, 18], [20, -40], [-20, -40]]) this.prop('crate', x, z);
+    for (const [x, z] of [[40, 40], [-40, -40], [40, -40], [-40, 40]]) this.prop('barrel', x, z);
+    this.spawns.push({ x: 0, z: -56, heading: 0, player: true });
+  }
+
+  building(x, z, w, d, h) {
+    const i = Math.floor(this.r() * 3);
+    this.block(x, z, w, d, h, { side: 'bld' + i, top: 'roof' }, 0, [18, 36]);
+    if (h > 20 && this.r() < 0.5) this.box(x, h + 0.15, z, w * 0.7, 0.3, 0.3, this.r() < 0.5 ? 'neonCyan' : 'neonPink', 0, 4, false);
+  }
+
+  buildDowntown() {
+    const r = this.r, B = 38;
+    const xs = [-72, -127, -182, -237], zs = [72, 127, 182, 237];
+    for (const x of xs) for (const z of zs) {
+      this.addSolid(x, z, B + 4, B + 4, 0.22, 0, 0, false);
+      this.box(x, 0.11, z, B + 4, 0.22, B + 4, { side: 'concrete', top: 'walk' }, 0, 4);
+      const key = `${x},${z}`;
+      if (key === '-72,72') { // ramp block: rooftop route start
+        this.addRamp(x, z, B, B - 6, 0.3, 10, 0, 1, { mat: 'ramp' });
+        this.box(x - B / 2 + 1.5, 5.5, z, 3, 11, B, { side: 'bld1', top: 'roof' }, 0, [18, 36]); this.addSolid(x - B / 2 + 1.5, z, 3, B, 11);
+        this.box(x + B / 2 - 1.5, 5.5, z, 3, 11, B, { side: 'bld1', top: 'roof' }, 0, [18, 36]); this.addSolid(x + B / 2 - 1.5, z, 3, B, 11);
+        continue;
+      }
+      if (key === '-72,127') { this.building(x, z, B, B, 9); this.addRamp(x, z + B / 2 - 3, 6, 12, 9, 11.2, 0, 1, { th: 2 }); this.pick(x + 10, z - 8, 'health'); continue; }
+      if (key === '-72,182') { this.building(x, z, B, B, 8); this.pick(x, z, 'super'); this.pick(x - 10, z + 10, 'missile'); continue; }
+      if (key === '-182,127' || key === '-127,237') { // pocket park
+        this.block(x, z, 6, 6, 1.2, { side: 'concrete', top: 'walk' });
+        for (let k = 0; k < 4; k++) this.prop('crate', x - 12 + r() * 24, z - 12 + r() * 24, 1);
+        this.prop('barrel', x + 12, z - 12, 1); this.prop('barrel', x - 12, z + 12, 1);
+        this.pick(x + 10, z + 10, key === '-182,127' ? 'missile' : 'health', 1);
+        continue;
+      }
+      const t = r();
+      if (t < 0.3) this.building(x, z, B - 4, B - 4, 24 + r() * 40);
+      else if (t < 0.65) { // split by an alley
+        const along = r() < 0.5, half = (B - 7) / 2;
+        for (const s of [-1, 1]) {
+          const ox = along ? s * (half / 2 + 3.5) : 0, oz = along ? 0 : s * (half / 2 + 3.5);
+          this.building(x + ox, z + oz, along ? half : B - 2, along ? B - 2 : half, 14 + r() * 34);
+        }
+        if (r() < 0.6) this.pick(x, z, ['ammo', 'turbo', 'mine'][Math.floor(r() * 3)], 1);
+      } else { // four towers with cross alleys
+        const q = (B - 6) / 2;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) this.building(x + sx * (q / 2 + 3), z + sz * (q / 2 + 3), q, q, 12 + r() * 30);
+      }
+    }
+    // street props: lamp posts on corners, cones
+    for (const x of xs) for (const z of zs) for (const sx of [-1, 1]) for (const sz of [-1, 1]) if (r() < 0.55) this.prop('lamp', x + sx * 20.5, z + sz * 20.5, 1);
+    for (let k = 0; k < 14; k++) this.prop('cone', -60 - r() * 200, 98 + Math.floor(r() * 3) * 55 + (r() - 0.5) * 6);
+    // street pickups
+    for (const [x, z, t] of [[-99, 99, 'ammo'], [-154, 154, 'health'], [-209, 99, 'flame'], [-209, 209, 'missile'], [-154, 262, 'turbo'], [-262, 154, 'mine'], [-99, 262, 'health'], [-262, 60, 'ammo']]) this.pick(x, z, t);
+    // neon signs on tall buildings
+    this.sign('HOTEL', '#ff2a8a', -182, 22, 160.8, 14, 3.5, 0, -1);
+    this.sign('24/7', '#2ae8ff', -237, 18, 160.8, 12, 3, 0, -1);
+    this.sign('CASINO', '#ffb02a', -150.8, 20, 72, 14, 3.5, 1, 0);
+    this.sign('ROOFTOP ↑', '#ffb02a', -72, 3.5, 51.9, 12, 3, 0, -1);
+    this.spawns.push({ x: -154, z: 100 }, { x: -99, z: 210 }, { x: -230, z: 154 });
+  }
+
+  container(x, z, rot, stack, col, label) {
+    const key = col + label;
+    if (!this.cmats[key]) {
+      const t = T.containerTexture(col, label, label.length * 13 + col.charCodeAt(2));
+      this.mat['cs' + key] = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.5 });
+      this.cmats[key] = true;
+    }
+    // all container end caps share one vertex-coloured material (fewer draw calls)
+    if (!this.mat.cend) this.mat.cend = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.5 });
+    const ec = new THREE.Color(col).multiplyScalar(0.7);
+    const L = 12, W = 2.5, H = 2.6;
+    this.addSolid(x, z, L, W, H * stack, rot);
+    for (let k = 0; k < stack; k++) {
+      const g = this.boxGeo(L, H, W, 1, true);
+      const m4 = new THREE.Matrix4().makeRotationY(rot + (k % 2 ? 0.02 : 0)).setPosition(x, H / 2 + k * H, z);
+      const sides = this._faces(g, [4, 5]), ends = this._faces(g, [0, 1, 2]);
+      sides.applyMatrix4(m4); ends.applyMatrix4(m4);
+      const n = ends.attributes.position.count, ca = new Float32Array(n * 3);
+      for (let v = 0; v < n; v++) { ca[v * 3] = ec.r; ca[v * 3 + 1] = ec.g; ca[v * 3 + 2] = ec.b; }
+      ends.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+      this.addGeo(sides, 'cs' + key); this.addGeo(ends, 'cend');
     }
   }
 
-  buildYard() {
-    // shipping containers [x,z,rot,stack,color,label]
-    const C = [
-      [56, 38, 0, 2, '#a3361f', 'KRAKEN'], [52, 44.5, 0.08, 1, '#1f5fa3', 'ORBITAL'],
-      [-56, 44, Math.PI / 2, 1, '#2b7a3d', 'VERDANT'], [-62, 46, Math.PI / 2, 2, '#c08a1a', 'SOLARIS'],
-      [42, -56, 0.3, 1, '#6b2a8a', 'NOVA-X'], [-46, -52, -0.4, 2, '#a3361f', 'KRAKEN'],
-      [72, -8, Math.PI / 2, 1, '#2a6d7a', 'TIDEWAY'], [-72, 10, Math.PI / 2, 1, '#8a8a8a', 'GREYLINE'],
-      [22, 74, 0, 1, '#c08a1a', 'SOLARIS'], [-24, -76, 0, 1, '#1f5fa3', 'ORBITAL'],
-      [-36, 62, 0.6, 1, '#6b2a8a', 'NOVA-X'], [64, 70, -0.5, 2, '#2b7a3d', 'VERDANT'],
-    ];
-    const texCache = {};
-    const L = 12, W = 2.5, H = 2.6;
-    for (const [x, z, rot, stack, col, label] of C) {
-      const key = col + label;
-      if (!texCache[key]) {
-        const t = T.containerTexture(col, label, label.length * 13 + col.charCodeAt(2));
-        const side = new THREE.MeshStandardMaterial({ map: t, roughness: 0.55, metalness: 0.5 });
-        const end = new THREE.MeshStandardMaterial({ color: new THREE.Color(col).multiplyScalar(0.7), roughness: 0.6, metalness: 0.5 });
-        texCache[key] = [end, end, end, end, side, side];
-        // fix: sides along X so faces +z/-z show the label
-        texCache[key] = [end, end, end, end, side, side];
-      }
-      this.addSolid(x, z, L, W, H * stack, rot);
-      for (let k = 0; k < stack; k++) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(L, H, W), texCache[key]);
-        m.position.set(x, H / 2 + k * H, z); m.rotation.y = rot + (k ? 0.03 : 0);
-        m.castShadow = m.receiveShadow = true; this.scene.add(m);
-      }
+  buildScrapyard() {
+    const r = this.r;
+    const C = [['#a3361f', 'KRAKEN'], ['#1f5fa3', 'ORBITAL'], ['#2b7a3d', 'VERDANT'], ['#c08a1a', 'SOLARIS'], ['#6b2a8a', 'NOVA-X'], ['#2a6d7a', 'TIDEWAY']];
+    // container maze
+    for (let row = 0; row < 4; row++) for (let i = 0; i < 6; i++) {
+      const z = 70 + row * 26, x = 72 + i * 30 + (row % 2) * 12;
+      if (r() < 0.25 || x > 250) continue;
+      const c = C[Math.floor(r() * C.length)];
+      this.container(x, z + (r() - 0.5) * 3, (r() - 0.5) * 0.25 + (r() < 0.25 ? Math.PI / 2 : 0), 1 + Math.floor(r() * 3), c[0], c[1]);
     }
-    // kicker ramps in the open lanes
-    this.addRamp(32, 0, 8, 6, 2.2, 1, 0);
-    this.addRamp(-32, 0, 8, 6, 2.2, -1, 0);
-    this.addRamp(0, 58, 8, 6, 2.2, 0, -1);
-    this.addRamp(0, -58, 8, 6, 2.2, 0, 1);
-    this.addRamp(55, -28, 9, 6, 2.6, 0.7, -0.7);
-    this.addRamp(-55, 28, 9, 6, 2.6, -0.7, 0.7);
-    // ramp onto stacked container (stunt line)
-    this.addRamp(41, 38, 18, 2.6, 5.2, 1, 0);
-    // jersey barriers
-    const barr = [[20, 45, 0.2], [-18, 48, -0.3], [62, 22, 1.3], [-60, -20, 1.1], [20, -46, -0.25], [-75, 40, 0], [78, 40, 0], [40, 80, 1.57], [-55, -78, 0.4]];
-    const bMat = new THREE.MeshStandardMaterial({ color: 0x9a9890, roughness: 0.85 });
-    const bStripe = new THREE.MeshStandardMaterial({ color: 0xc92020, roughness: 0.6 });
-    for (const [x, z, r] of barr) {
-      this.addSolid(x, z, 6, 1, 1.2, r);
-      const m = this.box(x, 0.6, z, 6, 1.2, 1, bMat, r, 0.2);
-      const s = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.18, 1.02), bStripe); s.position.y = 0.25; m.add(s);
+    // container-top stunt line: double row of 2-high containers, ramp up at the west end, gap in the middle
+    for (let i = 0; i < 9; i++) {
+      if (i === 4) continue;
+      const x = 86 + i * 12, c = C[i % C.length];
+      this.container(x, 179.75, 0, 2, c[0], c[1]); this.container(x, 182.25, 0, 2, c[0], c[1]);
     }
-    // burning barrels
-    const barrelMat = new THREE.MeshStandardMaterial({ color: 0x5a2a14, roughness: 0.7, metalness: 0.6 });
-    for (const [x, z] of [[40, 22], [-40, -22], [26, -66], [-30, 66], [80, -50], [-82, 52]]) {
-      this.addSolid(x, z, 1.1, 1.1, 1.3);
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.3, 16), barrelMat);
-      m.position.set(x, 0.65, z); m.castShadow = true; this.scene.add(m);
-      this.fireSpots.push(new THREE.Vector3(x, 1.4, z));
+    this.addRamp(66, 181, 28, 5, 0, 5.2, 1, 0);
+    this.pick(110, 181, 'mine'); this.pick(170, 181, 'flame'); this.pick(182, 181, 'missile');
+    // junk mounds (jumps)
+    for (const [x, z, a] of [[110, 232, 0], [175, 236, 0], [245, 140, Math.PI / 2]]) {
+      const dx = Math.cos(a), dz = Math.sin(a);
+      this.addRamp(x - dx * 8, z - dz * 8, 16, 10, 0, 3.4, dx, dz, { mat: 'rust', lip: false });
+      this.addRamp(x + dx * 8, z + dz * 8, 16, 10, 0, 3.4, -dx, -dz, { mat: 'rust', lip: false });
     }
+    // warehouse with a long ramp onto its roof
+    this.building(228, 232, 60, 40, 12);
+    this.addRamp(228, 192, 40, 10, 0, 12, 0, 1);
+    this.pick(214, 240, 'health'); this.pick(244, 226, 'missile'); this.pick(228, 248, 'turbo');
+    this.sign('JUNK KINGS', '#ffb02a', 228, 8, 211.9, 20, 5, 0, -1);
+    // gantry crane
+    for (const [x, z] of [[205, 95], [235, 95], [205, 120], [235, 120]]) this.block(x, z, 1.6, 1.6, 22, 'yellow');
+    this.box(220, 22.5, 95, 34, 1.4, 1.6, 'yellow'); this.box(220, 22.5, 120, 34, 1.4, 1.6, 'yellow');
+    this.box(220, 23.6, 107.5, 3, 1.8, 26, 'yellow');
+    // wreck piles
+    for (let k = 0; k < 14; k++) {
+      const x = 60 + r() * 200, z = 60 + r() * 200;
+      if (this.heightAt(x, z) > 0.1 || (x > 190 && z > 200) || (z > 170 && z < 192)) continue;
+      const rot = r() * 3;
+      this.block(x, z, 4.2, 2, 1.3, 'rust', rot);
+      if (r() < 0.5) this.box(x, 1.75, z, 3, 0.9, 1.7, 'rust', rot + 0.3, 4);
+    }
+    // burning barrels + explosive barrels + crates
+    for (const [x, z] of [[100, 120], [150, 150], [200, 70], [80, 220], [160, 205], [240, 175]]) {
+      if (this.heightAt(x, z) > 0.1) continue;
+      this.block(x, z, 1.1, 1.1, 1.3, 'rust'); this.fireSpots.push(new THREE.Vector3(x, 1.4, z));
+    }
+    for (let k = 0; k < 22; k++) { const x = 55 + r() * 210, z = 55 + r() * 210; if (this.heightAt(x, z) < 0.1) this.prop(r() < 0.45 ? 'barrel' : 'crate', x, z); }
+    for (const [x, z, t] of [[60, 140, 'ammo'], [130, 60, 'health'], [200, 150, 'mine'], [255, 60, 'flame'], [140, 210, 'turbo'], [60, 260, 'missile'], [262, 262, 'health']]) this.pick(x, z, t);
+    this.spawns.push({ x: 150, z: 160 }, { x: 240, z: 160 }, { x: 100, z: 255 });
+  }
+
+  buildFreeway() {
+    const TOP = 8, TH = 1.2, W = 18, Z = -150, X = 160;
+    const rail = (x, z, w, d) => { this.addSolid(x, z, w, d, TOP + 1.1, 0, TOP); this.box(x, TOP + 0.55, z, w, 1.1, d, { side: 'concrete', top: 'dark' }); };
+    // E-W deck
+    this.deck(162.5, Z, 175, W, TOP, TH);
+    for (const s of [-1, 1]) { rail(113, Z + s * 8.7, 76, 0.6); rail(212, Z + s * 8.7, 76, 0.6); }
+    rail(249.7, Z, 0.6, W);
+    // N-S deck with a broken gap (jump it)
+    this.deck(X, -180, W, 140, TOP, TH);         // z -250 .. -110
+    this.deck(X, -78, W, 36, TOP, TH);           // z -96 .. -60
+    for (const s of [-1, 1]) { rail(X + s * 8.7, -205, 0.6, 90); rail(X + s * 8.7, -129, 0.6, 38); rail(X + s * 8.7, -78, 0.6, 36); }
+    rail(X, -249.7, W, 0.6);
+    this.addRamp(X, -112.6, 5.2, 14, TOP, TOP + 1.8, 0, 1, { th: 1.8 });
+    this.addRamp(X, -93.4, 5.2, 14, TOP, TOP + 1.8, 0, -1, { th: 1.8 });
+    // on-ramps
+    this.addRamp(X, -39, 42, 16, 0, TOP, 0, -1);
+    this.addRamp(54, Z, 42, 16, 0, TOP, 1, 0);
+    // pillars (centre line, so you can drive under on both sides)
+    for (let x = 90; x <= 245; x += 25) if (Math.abs(x - X) > 12) this.block(x, Z, 2.2, 2.2, TOP - TH, 'concrete');
+    for (let z = -240; z <= -66; z += 25) if (Math.abs(z - Z) > 12 && (z < -116 || z > -92)) this.block(X, z, 2.2, 2.2, TOP - TH, 'concrete');
+    // lane dashes + lights on the deck
+    for (let x = 80; x < 248; x += 10) this.paint(x, Z, 4, 0.3, 'paintW', TOP + 0.03);
+    for (let z = -246; z < -62; z += 10) if (z < -112 || z > -96) this.paint(X, z, 0.3, 4, 'paintW', TOP + 0.03);
+    for (let x = 85; x < 248; x += 30) for (const s of [-1, 1]) { this.box(x, TOP + 3.5, Z + s * 8.7, 0.25, 7, 0.25, 'metal'); this.box(x, TOP + 7, Z + s * 7.9, 0.5, 0.2, 1.6, 'lamp', 0, 4, false); }
+    this.sign('FREEWAY 9', '#ff3a8a', 100, TOP + 4, Z - 9.05, 16, 4, 0, -1);
+    this.sign('GAP AHEAD', '#ffb02a', X + 9.05, TOP + 3, -125, 12, 3, 1, 0);
+    // ground level: barriers, kickers, junk under the bridge
+    for (const [x, z, rot] of [[110, -120, 0], [200, -120, 0.3], [110, -190, -0.2], [210, -200, 0.1], [190, -80, 1.57], [90, -230, 0.4], [240, -100, 1.2]]) { this.block(x, z, 6, 1, 1.2, { side: 'concrete', top: 'concrete' }, rot); }
+    this.addRamp(120, -60, 8, 6, 0, 2.4, 0, -1); this.addRamp(230, -235, 9, 6, 0, 2.6, -1, 0); this.addRamp(205, -110, 8, 6, 0, 2.2, 1, 0);
+    for (let k = 0; k < 16; k++) this.prop('cone', 70 + this.r() * 190, -60 - this.r() * 200);
+    for (let k = 0; k < 8; k++) this.prop('barrel', 70 + this.r() * 190, -60 - this.r() * 200);
+    for (const [x, z, t, y] of [[245, Z, 'missile', 99], [X, -245, 'health', 99], [X, -78, 'ammo', 99], [120, -150, 'health', 1], [200, -150, 'mine', 1], [X, -200, 'turbo', 99], [80, -100, 'flame'], [240, -262, 'ammo'], [100, -262, 'missile'], [262, -60, 'health']]) this.pick(x, z, t, y ?? Infinity);
+    this.spawns.push({ x: 110, z: -95 }, { x: 225, z: -220 }, { x: 255, z: -40 });
+  }
+
+  buildGarage() {
+    const X0 = -210, X1 = -110, Z0 = -190, Z1 = -120, cx = (X0 + X1) / 2, cz = (Z0 + Z1) / 2;
+    const L1 = 6, L2 = 12, TH = 0.8, RX = -160;
+    this.deck(cx, cz, X1 - X0, Z1 - Z0, L1, TH);
+    this.deck((X0 + RX) / 2, cz, RX - X0, Z1 - Z0, L2, TH);
+    // columns
+    for (let x = X0 + 10; x < X1; x += 16) for (let z = Z0 + 8; z < Z1; z += 16) {
+      if (x > -162 && x < -123 && z > -178 && z < -162) continue;  // under the internal ramp
+      this.block(x, z, 1.2, 1.2, L1 - TH, 'concrete');
+      if (x < RX - 1) this.block(x, z, 1.2, 1.2, L2 - TH, 'concrete', 0, 4, L1);
+    }
+    // perimeter walls with gaps: [level bottom, top, gaps per side]
+    const wall = (bot, top, gaps, x0 = X0, x1 = X1) => {
+      const seg = (a, b, fixed, horiz) => {
+        const cuts = (gaps[horiz ? (fixed > cz ? 'n' : 's') : (fixed > cx ? 'e' : 'w')] || []).slice().sort((p, q) => p[0] - q[0]);
+        let s = a;
+        for (const [g0, g1] of cuts.concat([[b, b]])) {
+          if (g0 - s > 0.5) { const m = (s + g0) / 2, l = g0 - s; if (horiz) { this.addSolid(m, fixed, l, 0.5, top, 0, bot); this.box(m, (top + bot) / 2, fixed, l, top - bot, 0.5, { side: 'concrete', top: 'dark' }); } else { this.addSolid(fixed, m, 0.5, l, top, 0, bot); this.box(fixed, (top + bot) / 2, m, 0.5, top - bot, l, { side: 'concrete', top: 'dark' }); } }
+          s = g1;
+        }
+      };
+      seg(x0, x1, Z1, true); seg(x0, x1, Z0, true); seg(Z0, Z1, x1, false); seg(Z0, Z1, x0, false);
+    };
+    wall(0, 1.3, { n: [[-150, -128]], s: [[-185, -165]], e: [[-182, -160]], w: [[-165, -145]] });
+    wall(L1, L1 + 1.1, { e: [[-142, -128]] });
+    wall(L2, L2 + 1.1, { e: [[-176, -164]] }, X0, RX);
+    this.addRamp(-90, -135, 40, 14, 0, L1, -1, 0);
+    this.addRamp(-142.5, -170, 35, 12, L1, L2, -1, 0, { th: 1 });
+    // ceiling lights
+    for (let x = X0 + 6; x < X1; x += 16) for (let z = Z0 + 14; z < Z1; z += 16) { this.box(x, L1 - TH - 0.05, z, 4, 0.08, 0.5, 'lamp', 0, 4, false); if (x < RX) this.box(x, L2 - TH - 0.05, z, 4, 0.08, 0.5, 'lamp', 0, 4, false); }
+    this.box(X1 + 0.3, L1 + 3, -175, 0.1, 0.4, 20, 'neonPurple', 0, 4, false);
+    this.sign('PARKING', '#b066ff', X1 + 0.35, 3.3, -150, 14, 3.5, 1, 0);
+    this.sign('ROOF ↑', '#ffb02a', -124.5, L1 + 2.2, -177, 8, 2, 1, 0);
+    // stuff inside
+    for (let k = 0; k < 10; k++) this.prop(this.r() < 0.5 ? 'crate' : 'cone', X0 + 8 + this.r() * 84, Z0 + 6 + this.r() * 58, k < 5 ? 0.5 : L1 + 0.5);
+    this.prop('barrel', -200, -130, 0.5); this.prop('barrel', -120, -185, 0.5); this.prop('barrel', -190, -180, L1 + 0.5);
+    this.pick(-185, -155, 'missile', 99); this.pick(-200, -130, 'super', 13);
+    this.pick(-130, -150, 'health', L1 + 0.5); this.pick(-190, -170, 'flame', L1 + 0.5);
+    this.pick(-170, -135, 'ammo', 0.5); this.pick(-125, -180, 'mine', 0.5); this.pick(-195, -145, 'health', 0.5);
+    // open lot around it
+    for (const [x, z, t] of [[-80, -240, 'turbo'], [-240, -240, 'health'], [-250, -90, 'missile'], [-100, -80, 'ammo'], [-230, -205, 'mine']]) this.pick(x, z, t);
+    for (const [x, z, rot] of [[-80, -200, 0.4], [-240, -110, 1.3], [-70, -100, -0.3], [-215, -235, 0]]) this.block(x, z, 6, 1, 1.2, { side: 'concrete', top: 'concrete' }, rot);
+    this.addRamp(-235, -150, 9, 6, 0, 2.6, -1, 0);
+    for (let k = 0; k < 6; k++) this.prop('crate', -80 - this.r() * 180, -215 - this.r() * 50);
+    this.spawns.push({ x: -95, z: -225 }, { x: -245, z: -70 }, { x: -235, z: -255 });
+  }
+
+  buildTunnel() {
+    const X0 = -205, X1 = -105, cx = (X0 + X1) / 2, L = X1 - X0;
+    for (const s of [-1, 1]) { this.block(cx, s * 15, L, 2, 8, { side: 'concrete', top: 'dark' }, 0, 6); }
+    this.deck(cx, 0, L, 32, 8, 1.5);
+    for (let x = X0 + 5; x < X1; x += 10) for (const s of [-1, 1]) this.box(x, 5.2, s * 13.95, 4, 0.25, 0.1, s > 0 ? 'neonCyan' : 'neonOrange', 0, 4, false);
+    for (const x of [X0, X1]) { this.box(x, 7, 0, 0.6, 0.4, 28, 'neonPink', 0, 4, false); }
+    this.sign('TUNNEL', '#9fdcff', X1 + 0.35, 7.3, 0, 12, 1.4, 1, 0);
+    this.sign('TUNNEL', '#9fdcff', X0 - 0.35, 7.3, 0, 12, 1.4, -1, 0);
+    this.addRamp(-155, 31, 30, 12, 0, 8, 0, -1);
+    this.pick(-130, 0, 'turbo', 99); this.pick(-185, 0, 'missile', 99); this.pick(-155, 6, 'ammo', 0.5); this.pick(-120, -8, 'health', 0.5);
+    for (let k = 0; k < 6; k++) this.prop('cone', X0 + 6 + this.r() * (L - 12), (this.r() - 0.5) * 20, 0.5);
+    this.spawns.push({ x: -235, z: 0 });
   }
 
   buildSkyline() {
     const r = T.rng(21);
-    const wins = [T.windowsTexture(1), T.windowsTexture(2), T.windowsTexture(3)];
-    const mats = wins.map(w => new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.8, emissive: 0xffffff, emissiveMap: w, emissiveIntensity: 0.9 }));
-    for (let i = 0; i < 70; i++) {
-      const a = r() * Math.PI * 2, d = 230 + r() * 160;
-      const w = 18 + r() * 30, h = 40 + r() * 130, dd = 18 + r() * 30;
-      const m = mats[i % 3].clone();
-      m.emissiveMap = wins[i % 3].clone(); m.emissiveMap.needsUpdate = true;
-      m.emissiveMap.wrapS = m.emissiveMap.wrapT = THREE.RepeatWrapping;
-      m.emissiveMap.repeat.set(w / 18, h / 36);
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, dd), m);
-      b.position.set(Math.cos(a) * d, h / 2, Math.sin(a) * d); b.rotation.y = r() * 3;
-      this.scene.add(b);
+    const wins = [T.windowsTexture(4), T.windowsTexture(5), T.windowsTexture(6)];
+    for (const w of wins) { w.wrapS = w.wrapT = THREE.RepeatWrapping; }
+    for (let k = 0; k < 3; k++) this.mat['sky' + k] = new THREE.MeshStandardMaterial({ color: 0x0b0d12, roughness: 0.8, emissive: 0xffffff, emissiveMap: wins[k], emissiveIntensity: 0.8, fog: false });
+    for (let i = 0; i < 90; i++) {
+      const a = r() * Math.PI * 2, d = 340 + r() * 160;
+      const w = 22 + r() * 34, h = 50 + r() * 150;
+      const g = this.boxGeo(w, h, w, [18, 36]); g.applyMatrix4(new THREE.Matrix4().makeRotationY(r() * 3).setPosition(Math.cos(a) * d, h / 2, Math.sin(a) * d));
+      this.addGeo(g, 'sky' + (i % 3), false);
     }
-    const signs = [['SCRAPYARD 9', '#ff2a8a'], ['NITRO', '#2ae8ff'], ['GARAGE 24H', '#ffb02a']];
-    signs.forEach(([t, c], i) => {
-      const a = i * 2.1 + 0.6, d = 215;
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(48, 12), new THREE.MeshBasicMaterial({ map: T.skylineSign(t, c), transparent: true, blending: THREE.AdditiveBlending, color: new THREE.Color(2.2, 2.2, 2.2), depthWrite: false }));
-      m.position.set(Math.cos(a) * d, 40 + i * 8, Math.sin(a) * d); m.lookAt(0, 30, 0);
-      this.scene.add(m);
-    });
+  }
+
+  // ------------------------------------------------------------------ navigation for the AI
+  // Two-layer grid: layer 0 = street level (works under bridges/decks), layer 1 = top surfaces (ramps, decks, roofs).
+  buildNav() {
+    const N = NN * NN, walk = this.walk = new Uint8Array(N * 2), h1 = this.h1 = new Float32Array(N);
+    const smp = [[0, 0], [2.4, 0], [-2.4, 0], [0, 2.4], [0, -2.4]];
+    for (let j = 0; j < NN; j++) for (let i = 0; i < NN; i++) {
+      const x = -HALF + (i + 0.5) * NAV, z = -HALF + (j + 0.5) * NAV, k = j * NN + i;
+      if (Math.abs(x) > HALF - 4 || Math.abs(z) > HALF - 4) continue;
+      let ok = true;
+      for (const [ox, oz] of smp) if (this.heightAt(x + ox, z + oz, 0.3) > 0.9) { ok = false; break; }
+      walk[k * 2] = ok ? 1 : 0;
+      const top = this.heightAt(x, z);
+      h1[k] = top;
+      if (top > 0.9 && top < 30) {
+        let flat = true;
+        for (const [ox, oz] of smp) { const t = this.heightAt(x + ox, z + oz); if (Math.abs(t - top) > 0.9 || t > top + 0.75) { flat = false; break; } }
+        walk[k * 2 + 1] = flat ? 1 : 0;
+      }
+    }
+    this.gScore = new Float32Array(N * 2); this.from = new Int32Array(N * 2); this.seen = new Uint32Array(N * 2); this.stamp = 0;
+    this.heap = new Int32Array(N * 8); this.heapF = new Float32Array(N * 8);
+    this.walkable = [];
+    for (let k = 0; k < N; k++) if (walk[k * 2]) this.walkable.push(k * 2);
+  }
+  navIdx(x, z) { return Math.max(0, Math.min(NN - 1, Math.floor((z + HALF) / NAV))) * NN + Math.max(0, Math.min(NN - 1, Math.floor((x + HALF) / NAV))); }
+  navPos(n, out = new THREE.Vector3()) { const k = n >> 1; return out.set(-HALF + (k % NN + 0.5) * NAV, (n & 1) ? this.h1[k] : 0, -HALF + (Math.floor(k / NN) + 0.5) * NAV); }
+  navNode(x, z, y) { // node id = cell*2 + layer
+    const k0 = this.navIdx(x, z), i0 = k0 % NN, j0 = Math.floor(k0 / NN);
+    const want1 = y > 1.2;
+    for (let rr = 0; rr < 8; rr++) for (let dj = -rr; dj <= rr; dj++) for (let di = -rr; di <= rr; di++) {
+      if (Math.max(Math.abs(di), Math.abs(dj)) !== rr) continue;
+      const i = i0 + di, j = j0 + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
+      const k = j * NN + i;
+      if (want1 && this.walk[k * 2 + 1] && Math.abs(this.h1[k] - y) < 2.5) return k * 2 + 1;
+      if (!want1 && this.walk[k * 2]) return k * 2;
+    }
+    return -1;
+  }
+  randomWalkable(rand = Math.random) { return this.navPos(this.walkable[Math.floor(rand() * this.walkable.length)]); }
+  // A*; returns array of Vector3 waypoints (y = surface height) or null
+  findPath(from, to, maxIter = 16000) {
+    const s = this.navNode(from.x, from.z, from.y), t = this.navNode(to.x, to.z, to.y ?? 0);
+    if (s < 0 || t < 0) return null;
+    if (s === t) return [new THREE.Vector3(to.x, to.y ?? 0, to.z)];
+    const st = ++this.stamp, g = this.gScore, fr = this.from, seen = this.seen, H = this.heap, HF = this.heapF, walk = this.walk, h1 = this.h1;
+    const tk = t >> 1, ti = tk % NN, tj = Math.floor(tk / NN);
+    const h = n => { const k = n >> 1, dx = Math.abs(k % NN - ti), dz = Math.abs(Math.floor(k / NN) - tj); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    let n = 0;
+    const push = (k, f) => { let i = n++; H[i] = k; HF[i] = f; while (i > 0) { const p = (i - 1) >> 1; if (HF[p] <= HF[i]) break; const a = H[p]; H[p] = H[i]; H[i] = a; const b = HF[p]; HF[p] = HF[i]; HF[i] = b; i = p; } };
+    const pop = () => { const top = H[0]; n--; H[0] = H[n]; HF[0] = HF[n]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < n && HF[l] < HF[m]) m = l; if (r < n && HF[r] < HF[m]) m = r; if (m === i) break; const a = H[m]; H[m] = H[i]; H[i] = a; const b = HF[m]; HF[m] = HF[i]; HF[i] = b; i = m; } return top; };
+    seen[s] = st; g[s] = 0; fr[s] = -1; push(s, h(s));
+    let it = 0, found = false;
+    const ok = (k, L) => walk[k * 2 + L] === 1;
+    while (n > 0 && it++ < maxIter && n < H.length - 32) {
+      const u = pop(); if (u === t) { found = true; break; }
+      const k = u >> 1, L = u & 1, ki = k % NN, kj = Math.floor(k / NN), gk = g[u], hu = L ? h1[k] : 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const i = ki + di, j = kj + dj; if (i < 0 || j < 0 || i >= NN || j >= NN) continue;
+        const q = j * NN + i;
+        for (let M = 0; M < 2; M++) {
+          if (!ok(q, M)) continue;
+          const hq = M ? h1[q] : 0;
+          if (Math.abs(hq - hu) > (L === M ? 2.4 : 1.3)) continue;
+          if (di && dj && !((ok(kj * NN + i, M) || ok(kj * NN + i, L)) && (ok(j * NN + ki, M) || ok(j * NN + ki, L)))) continue;
+          const v = q * 2 + M, ng = gk + (di && dj ? 1.414 : 1) + (M ? 0.15 : 0);
+          if (seen[v] === st && g[v] <= ng) continue;
+          seen[v] = st; g[v] = ng; fr[v] = u; push(v, ng + h(v));
+        }
+      }
+    }
+    if (!found) return null;
+    const path = []; let u = t;
+    while (u !== -1 && path.length < 500) { path.push(this.navPos(u)); u = fr[u]; }
+    path.reverse(); path[path.length - 1].set(to.x, to.y ?? path[path.length - 1].y, to.z);
+    return path;
   }
 
   update(t) { for (const f of this.animated) f(t); }
 }
+World.prototype._sp = { top: 0, bot: 0 };

@@ -9,8 +9,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { World } from './world.js';
 import { FX } from './fx.js';
-import { Car, buildPlayerModel, buildEnemyModel } from './cars.js';
+import { Car, buildPlayerModel, buildEnemyModel, STATS } from './cars.js';
 import { Weapons, Pickups } from './weapons.js';
+import { Props } from './props.js';
 import { HUD } from './hud.js';
 import { Audio } from './audio.js';
 import { Input } from './input.js';
@@ -21,12 +22,25 @@ import * as T from './textures.js';
 const params = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
 
-const ENEMIES = [
-  { kind: 'truck', name: 'BOXCUTTER', color: '#ffb02a', x: 0, z: 80, fuel: 60 },
-  { kind: 'police', name: 'BADGE 13', color: '#3aa0ff', x: -65, z: 62 },
-  { kind: 'police', name: 'RED SIREN', color: '#ff3a4a', x: 65, z: 62, tint: [1, 0.42, 0.4] },
-  { kind: 'police', name: 'NIGHTSHADE', color: '#b066ff', x: -70, z: -40, tint: [0.55, 0.45, 0.95], mines: 3 },
+const ROSTER = [
+  { kind: 'truck', name: 'BOXCUTTER', color: '#ffb02a', fuel: 60 },
+  { kind: 'police', name: 'BADGE 13', color: '#3aa0ff' },
+  { kind: 'police', name: 'RED SIREN', color: '#ff3a4a', tint: [1, 0.42, 0.4] },
+  { kind: 'police', name: 'NIGHTSHADE', color: '#b066ff', tint: [0.55, 0.45, 0.95], mines: 3 },
+  { kind: 'truck', name: 'BULLDOZER', color: '#7dff5a', tint: [0.6, 1, 0.5], mines: 2 },
+  { kind: 'police', name: 'HALO', color: '#f2f2f2', tint: [1.35, 1.35, 1.35] },
+  { kind: 'police', name: 'VIPER', color: '#2affc8', tint: [0.4, 1, 0.8], fuel: 40 },
+  { kind: 'truck', name: 'RUST BUCKET', color: '#c87a3a', tint: [0.9, 0.55, 0.35] },
 ];
+const BOSS = { kind: 'boss', name: 'JUGGERNAUT', color: '#ff2020', tint: [0.32, 0.3, 0.3], mines: 4, supers: 1 };
+// enemy damage multiplies the (already v1+) base STATS; hunters = how many AIs may chase the player at once
+export const DIFFS = {
+  easy: { name: 'EASY', desc: '6 rivals · forgiving aim · no boss', enemies: 6, dmg: 0.7, hp: 0.85, playerHp: 200, maxHunters: 2, playerBias: 10, sight: 90, aimCone: 0.16, aimDot: 0.975, spread: 0.08, mgRange: 50, missileCd: [9, 7], burst: [0.5, 0.6], pause: [1.0, 1.0], grace: 5, retreatAt: 0.3, dodge: 0.2, flank: 0.4, hunt: 0.2, ram: 0.7, infight: 0.8, boss: 0 },
+  normal: { name: 'NORMAL', desc: '7 rivals · they flank & hunt · boss after 3 kills', enemies: 7, dmg: 1.1, hp: 1.0, playerHp: 160, maxHunters: 4, playerBias: 60, sight: 135, aimCone: 0.22, aimDot: 0.96, spread: 0.05, mgRange: 62, missileCd: [5, 5], burst: [0.8, 1.0], pause: [0.5, 0.8], grace: 3, retreatAt: 0.35, dodge: 0.5, flank: 1, hunt: 0.62, ram: 1.0, infight: 0.45, boss: 3 },
+  hard: { name: 'HARD', desc: '8 rivals · sharp aim · dodge missiles · boss', enemies: 8, dmg: 1.35, hp: 1.2, playerHp: 160, maxHunters: 5, playerBias: 75, sight: 150, aimCone: 0.26, aimDot: 0.95, spread: 0.035, mgRange: 70, missileCd: [3.5, 3.5], burst: [1.0, 1.2], pause: [0.35, 0.5], grace: 2, retreatAt: 0.4, dodge: 0.75, flank: 1, hunt: 0.7, ram: 1.15, infight: 0.38, boss: 3 },
+  twisted: { name: 'TWISTED', desc: '8 rivals · everyone wants you dead · early boss', enemies: 8, dmg: 1.8, hp: 1.4, playerHp: 140, maxHunters: 6, playerBias: 100, sight: 180, aimCone: 0.3, aimDot: 0.94, spread: 0.022, mgRange: 80, missileCd: [2.2, 2.5], burst: [1.4, 1.4], pause: [0.25, 0.3], grace: 4, retreatAt: 0.45, dodge: 0.95, flank: 1, hunt: 0.8, ram: 1.3, infight: 0.35, boss: 2 },
+};
+const DORDER = ['easy', 'normal', 'hard', 'twisted'];
 
 const VignetteShader = {
   uniforms: { tDiffuse: { value: null }, amount: { value: 0.9 }, aberr: { value: 0.0 } },
@@ -57,11 +71,11 @@ class Game {
     r.setSize(this.vw, this.vh);
     r.shadowMap.enabled = this.tier.shadows; r.shadowMap.type = this.tier.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
-    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.outputColorSpace = THREE.SRGBColorSpace; r.info.autoReset = false;
 
     const scene = this.scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x4a3248, 0.0042);
-    this.camera = new THREE.PerspectiveCamera(68, this.vw / this.vh, 0.1, 1200);
+    scene.fog = new THREE.FogExp2(0x4a3248, 0.0036);
+    this.camera = new THREE.PerspectiveCamera(68, this.vw / this.vh, 0.1, 950);
     this.camera.position.set(0, 12, -100);
     this.buildSky();
     const pmrem = new THREE.PMREMGenerator(r);
@@ -87,9 +101,13 @@ class Game {
     this.input = new Input(this);
     if (this.touch) { this.input.touch = this.touchUI = new TouchControls(this); $('touch').classList.add('hidden'); }
     this.cars = [];
+    this.props = new Props(this);
+    this.diffName = DIFFS[params.get('diff')] ? params.get('diff') : (localStorage.getItem('sy9diff') || 'normal');
+    if (!DIFFS[this.diffName]) this.diffName = 'normal';
+    this.diff = DIFFS[this.diffName]; this.huntersOnPlayer = 0; this.mapOpen = false;
 
     let ft = 0;
-    this.fx.addEmitter(dt => { ft -= dt; if (ft > 0) return; ft = 0.06 / Math.max(0.4, this.fx.q); for (const p of this.world.fireSpots) this.fx.fire(p, 0.8); });
+    this.fx.addEmitter(dt => { ft -= dt; if (ft > 0) return; ft = 0.06 / Math.max(0.4, this.fx.q); const pp = this.player?.pos || this.camera.position; for (const p of this.world.fireSpots) if (Math.abs(p.x - pp.x) + Math.abs(p.z - pp.z) < 170) this.fx.fire(p, 0.8); });
 
     this.frameTimes = []; this.adaptHold = 3; this.lastUp = 0;
     this.buildComposer();
@@ -101,7 +119,7 @@ class Game {
     this.setupUI();
     this.camLook = new THREE.Vector3(); this.camHeading = 0;
     this.frameTimes = []; this.adaptHold = 3; this.lastUp = 0;
-    this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3();
+    this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._v3 = new THREE.Vector3();
     this.load();
   }
 
@@ -166,6 +184,8 @@ class Game {
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== samples) { rt.samples = samples; rt.dispose(); }
     this.bloom.enabled = t.bloom;
     this.fx.q = t.particles;
+    this.scene.fog.density = { high: 0.0032, medium: 0.0042, low: 0.0054 }[this.tierName];
+    this.world.setDrawDistance({ high: 560, medium: 400, low: 290 }[this.tierName]);
     document.querySelectorAll('.qbtn').forEach(b => b.classList.toggle('on', b.dataset.q === this.tierName));
     if (!initial) this.onResize();
     this.adaptHold = 3; this.frameTimes.length = 0;
@@ -209,19 +229,47 @@ class Game {
   setupMatch() {
     for (const c of this.cars) c.dispose();
     this.cars = [];
-    this.fx.reset(); this.weapons.reset(); this.pickups.reset(); this.hud.reset();
-    this.player = new Car(this, { isPlayer: true, kind: 'player', name: 'REAPER', color: '#ff2a4a', model: buildPlayerModel(this.roadsterTpl), x: 0, z: -80, heading: 0, mines: 2 });
+    this.fx.reset(); this.weapons.reset(); this.pickups.reset(); this.hud.reset(); this.props.reset();
+    const D = this.diff = DIFFS[this.diffName];
+    const ps = this.world.spawns.find(s => s.player);
+    this.player = new Car(this, { isPlayer: true, kind: 'player', name: 'REAPER', color: '#ff2a4a', model: buildPlayerModel(this.roadsterTpl), x: ps.x, z: ps.z, heading: 0, mines: 2, stats: { hp: D.playerHp } });
     this.player.stuckT = 0;
     this.cars.push(this.player);
-    for (const e of ENEMIES) {
-      const tpl = e.kind === 'truck' ? this.truckTpl : this.policeTpl;
-      const model = tpl ? buildEnemyModel(tpl, e.kind, e.tint) : buildPlayerModel(null);
-      this.cars.push(new Car(this, { ...e, model, heading: Math.atan2(-e.x, -e.z) }));
-    }
+    const spots = this.world.spawns.filter(s => !s.player).sort(() => Math.random() - 0.5);
+    for (let i = 0; i < D.enemies; i++) this.spawnEnemy(ROSTER[i], spots[i % spots.length]);
+    this.bossSpawned = false; this.boss = null; this.bossTimer = null;
     this.time = 0; this.kills = 0; this.camHeading = 0;
-    this.camera.position.set(0, 6, -92);
-    this.camLook.set(0, 1, -70);
+    this.camera.position.set(ps.x, 6, ps.z - 12);
+    this.camLook.set(ps.x, 1, ps.z + 10);
   }
+  enemyStats(kind) {
+    const D = this.diff, b = STATS[kind];
+    return { hp: Math.round(b.hp * D.hp), mgDmg: b.mgDmg * D.dmg, missileDmg: b.missileDmg * D.dmg, aimDot: D.aimDot, spread: D.spread };
+  }
+  spawnEnemy(e, spot, len) {
+    const isTruck = e.kind !== 'police', tpl = isTruck ? this.truckTpl : this.policeTpl;
+    const model = tpl ? buildEnemyModel(tpl, isTruck ? 'truck' : 'police', e.tint, len) : buildPlayerModel(null);
+    const c = new Car(this, { ...e, model, x: spot.x, z: spot.z, heading: Math.random() * 6.28, stats: this.enemyStats(e.kind) });
+    this.cars.push(c); return c;
+  }
+  spawnBoss() {
+    if (this.bossSpawned || !this.diff.boss) return;
+    this.bossSpawned = true;
+    const p = this.player.pos;
+    const spot = this.world.spawns.filter(s => !s.player).sort((a, b) => Math.hypot(b.x - p.x, b.z - p.z) - Math.hypot(a.x - p.x, a.z - p.z))[0];
+    const b = this.boss = this.spawnEnemy(BOSS, spot, 8.4); b.boss = true;
+    this.hud.big('JUGGERNAUT INCOMING', 'kill', 2600);
+    this.hud.feed('<b style="color:#ff2020">JUGGERNAUT</b> has entered the city');
+    this.audio.play('lock'); this.audio.play('turbo', 0.8);
+  }
+  setDiff(name) {
+    if (!DIFFS[name]) return;
+    this.diffName = name; this.diff = DIFFS[name]; localStorage.setItem('sy9diff', name);
+    document.querySelectorAll('.dbtn').forEach(b => b.classList.toggle('on', b.dataset.d === name));
+    const d = $('diffDesc'); if (d) d.textContent = DIFFS[name].desc;
+  }
+  cycleDiff(dir) { const i = DORDER.indexOf(this.diffName); this.setDiff(DORDER[(i + dir + 4) % 4]); }
+  toggleMap(force) { this.mapOpen = force ?? !this.mapOpen; $('bigmap').classList.toggle('hidden', !this.mapOpen); }
 
   primary() { if (this.state === 'title') this.start(); else if (this.state === 'over') this.restart(); else if (this.paused) this.togglePause(false); }
   start() {
@@ -239,7 +287,11 @@ class Game {
     this.hud.feed(`${k} wrecked <b style="color:${victim.color}">${victim.name}</b>`);
     if (killer === this.player) { this.hud.big(`${victim.name} DESTROYED`, 'kill', 1400); this.kills++; this.input.rumble(0.8, 250); }
     if (victim === this.player) { this.input.rumble(1, 600); setTimeout(() => this.gameOver(false), 2200); }
-    else if (this.state === 'play' && this.cars.every(c => c.isPlayer || !c.alive)) setTimeout(() => this.gameOver(true), 1800);
+    else if (this.state === 'play') {
+      const left = this.cars.filter(c => !c.isPlayer && c.alive).length;
+      if (!this.bossSpawned && this.diff.boss && (this.player.kills >= this.diff.boss || left <= 1)) { if (this.bossTimer == null) this.bossTimer = 2.5; }
+      else if (left === 0 && (this.bossSpawned || !this.diff.boss)) setTimeout(() => this.gameOver(true), 1800);
+    }
   }
   gameOver(win) {
     if (this.state === 'over') return;
@@ -248,7 +300,7 @@ class Game {
     $('overTitle').innerHTML = `<span>${win ? 'VICTORY' : 'WRECKED'}</span>`;
     $('overTitle').className = 'logo' + (win ? '' : ' lose');
     const t = this.time;
-    $('overStats').textContent = (win ? 'LAST CAR STANDING' : 'YOUR RIDE IS SCRAP') + `\nKILLS ${this.player.kills}   ·   TIME ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` + (win ? `   ·   ARMOR LEFT ${Math.ceil(this.player.hp)}` : '');
+    $('overStats').textContent = (win ? 'LAST CAR STANDING' : 'YOUR RIDE IS SCRAP') + `\n${this.diff.name}   ·   KILLS ${this.player.kills}   ·   TIME ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}` + (win ? `   ·   ARMOR LEFT ${Math.ceil(this.player.hp)}` : '');
     $('over').classList.remove('hidden'); $('touch').classList.add('hidden');
     this.audio.play(win ? 'win' : 'lose');
   }
@@ -260,7 +312,11 @@ class Game {
 
   setupUI() {
     $('startBtn').onclick = () => this.start();
-    $('title').addEventListener('pointerup', e => { if (this.state === 'title' && this.touch) this.start(); });
+    $('title').addEventListener('pointerup', e => { if (this.state === 'title' && this.touch && !e.target.closest('#diffSel')) this.start(); });
+    document.querySelectorAll('.dbtn').forEach(b => b.addEventListener('pointerup', e => { e.stopPropagation(); this.setDiff(b.dataset.d); }));
+    this.setDiff(this.diffName);
+    $('minimap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.toggleMap(); });
+    $('bigmap').addEventListener('pointerdown', e => { e.preventDefault(); this.toggleMap(false); });
     $('restartBtn').onclick = () => this.restart();
     $('restartBtn2').onclick = () => this.restart();
     $('resumeBtn').onclick = () => this.togglePause(false);
@@ -321,9 +377,15 @@ class Game {
     if (!p.alive) { dist = 14 + Math.min(10, p.deadTime * 3); hgt = 7; }
     const dir = back ? -1 : 1;
     const want = this._v2.copy(p.pos).addScaledVector(f, -dist * dir); want.y += hgt;
-    const gh = this.world.heightAt(want.x, want.z);
+    // keep the camera out of walls and under deck ceilings (garage, tunnel, freeway)
+    const W = this.world, head = this._v3.set(p.pos.x, p.pos.y + 1.7, p.pos.z);
+    const ceil = Math.min(W.ceilAt(want.x, want.z, p.pos.y + 0.6), W.ceilAt(p.pos.x, p.pos.z, p.pos.y + 0.6));
+    if (want.y > ceil - 0.45) want.y = Math.max(p.pos.y + 1.0, ceil - 0.45);
+    let pulled = false;
+    for (let i = 1; i <= 8; i++) { const t = i / 8; if (W.solidAt(head.x + (want.x - head.x) * t, head.y + (want.y - head.y) * t, head.z + (want.z - head.z) * t)) { want.lerpVectors(head, want, Math.max(0.12, (i - 1.5) / 8)); pulled = true; break; } }
+    const gh = W.floorAt(want.x, want.z, want.y);
     if (want.y < gh + 1.5) want.y = gh + 1.5;
-    const k = back ? 1 : 1 - Math.exp(-dt * 7);
+    const k = back ? 1 : pulled ? 1 - Math.exp(-dt * 25) : 1 - Math.exp(-dt * 7);
     cam.position.lerp(want, k);
     if (cam.position.y < p.pos.y + 1.2) cam.position.y = p.pos.y + 1.2;
     const look = this._v2.copy(p.pos).addScaledVector(f, 5 * dir); look.y += 1.4;
@@ -343,10 +405,13 @@ class Game {
       if (n !== this.lastCount && n > 0) { this.lastCount = n; this.hud.big(String(n), '', 700); this.audio.play('beep'); }
       if (this.countdown <= 0) { this.state = 'play'; this.hud.big('WRECK EM!', '', 900); this.audio.play('go'); }
     }
-    if (this.state === 'play') { this.time += dt; this.updatePlayerInput(dt); }
+    if (this.state === 'play') { this.time += dt; this.updatePlayerInput(dt); if (this.bossTimer != null && (this.bossTimer -= dt) <= 0) { this.bossTimer = null; this.spawnBoss(); } }
     else if (this.player) { this.input.poll(); const i = this.player.input; i.throttle = i.steer = 0; i.mg = i.missile = i.special = i.turbo = false; }
+    let h = 0; for (const c of this.cars) if (!c.isPlayer && c.alive && c.ai?.target === this.player && c.ai.state === 'hunt') h++;
+    this.huntersOnPlayer = h;
     for (const c of this.cars) c.update(dt);
     this.collideCars();
+    this.props.update();
     this.weapons.update(dt);
   }
 
@@ -375,8 +440,8 @@ class Game {
           const base = (sp - 8) * 1.0;
           const aAgg = Math.max(0, av) + 1, bAgg = Math.max(0, bv) + 1;
           const p = this._v.set(a.pos.x + nx * a.radius, a.pos.y + 0.8, a.pos.z + nz * a.radius);
-          b.damage(base * (aAgg / (aAgg + bAgg)) * 1.3 * ma * (b.isPlayer ? 0.7 : 1), a, p, 0.2);
-          a.damage(base * (bAgg / (aAgg + bAgg)) * 1.3 * mb * (a.isPlayer ? 0.7 : 1), b, p, 0.2);
+          b.damage(base * (aAgg / (aAgg + bAgg)) * 1.3 * ma * (b.isPlayer ? this.diff.ram : 1), a, p, 0.2);
+          a.damage(base * (bAgg / (aAgg + bAgg)) * 1.3 * mb * (a.isPlayer ? this.diff.ram : 1), b, p, 0.2);
           this.fx.sparks(p, 20); this.audio.play('crash', this.volAt(p));
           // hard T-bones roll the lighter car
           if (sp > 22) {
@@ -416,6 +481,7 @@ class Game {
       this.fx.update(dt);
       this.pickups.update(dt, this.clockT);
       this.world.update(this.clockT);
+      if ((this.cullN = (this.cullN || 0) + 1) % 6 === 0) this.world.cull(this.camera.position);
       if (this.player) {
         this.updateCamera(dt);
         const p = this.player.pos;
@@ -427,7 +493,9 @@ class Game {
       }
     } else if (this.state !== 'loading') this.input.poll();
     this.sky.position.copy(this.camera.position);
+    this.renderer.info.reset();
     this.composer.render();
+    this.drawCalls = this.renderer.info.render.calls; this.drawTris = this.renderer.info.render.triangles;
     this.adapt(dtRaw);
   }
 }

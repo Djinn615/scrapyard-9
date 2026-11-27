@@ -14,7 +14,7 @@ export class TouchControls {
     for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) this.zone.addEventListener(ev, e => this.stickUp(e));
     const btn = (id, key) => {
       const el = document.getElementById(id);
-      const on = e => { e.preventDefault(); el.setPointerCapture?.(e.pointerId); this.state[key] = true; el.classList.add('down'); this.game.audio.init(); };
+      const on = e => { e.preventDefault(); el.setPointerCapture?.(e.pointerId); this.state[key] = true; if (key === 'missile' || key === 'special') this.game.input.latch[key] = true; el.classList.add('down'); this.game.audio.init(); };
       const off = e => { this.state[key] = false; el.classList.remove('down'); };
       el.addEventListener('pointerdown', on);
       for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) el.addEventListener(ev, off);
@@ -72,12 +72,12 @@ export class TouchControls {
   update() {
     const p = this.game.player; if (!p) return;
     document.getElementById('tbMissileN').textContent = p.missiles;
-    const sp = p.special === 'flame' ? `${Math.ceil(p.fuel)}%` : p.mines;
+    const sp = p.special === 'flame' ? `${Math.ceil(p.fuel)}%` : p.special === 'super' ? p.supers : p.mines;
     document.getElementById('tbSpecialN').textContent = sp;
     document.getElementById('tbSpecial').dataset.kind = p.special;
-    document.getElementById('tbSpecial').classList.toggle('empty', p.special === 'flame' ? p.fuel <= 0 : p.mines <= 0);
+    document.getElementById('tbSpecial').classList.toggle('empty', !p.hasSpecial(p.special));
     document.getElementById('tbMissile').classList.toggle('empty', p.missiles <= 0);
-    document.getElementById('tbSwap').classList.toggle('hidden', !(p.mines > 0 && p.fuel > 0));
+    document.getElementById('tbSwap').classList.toggle('hidden', ((p.mines > 0) + (p.fuel > 0) + (p.supers > 0)) < 2);
     document.getElementById('tbFlip').classList.toggle('hidden', !(p.alive && (p.mode === 'tumble' || (p.mode === 'drive' && p.stuckT > 1.5))));
     document.getElementById('tbTurboFill').style.height = (p.turbo * 100) + '%';
   }

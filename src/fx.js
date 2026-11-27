@@ -150,7 +150,7 @@ export class FX {
     for (let i = 0; i < 8 * s * this.q; i++) this.spawnDebris(p, 14 * s, 0.25 + Math.random() * 0.5 * s);
     if (this.partTypes && Math.random() < 0.6 * s) this.spawnPart(p, null, 12 * s);
     const ring = this.rings.find(r => r.t >= r.max) || this.rings[0];
-    ring.m.position.set(p.x, Math.max(0.15, this.world.heightAt(p.x, p.z) + 0.15), p.z); ring.t = 0; ring.max = 0.45; ring.s = 7 * s; ring.m.visible = true;
+    ring.m.position.set(p.x, Math.max(0.15, this.world.floorAt(p.x, p.z, p.y + 0.5) + 0.15), p.z); ring.t = 0; ring.max = 0.45; ring.s = 7 * s; ring.m.visible = true;
     this.flash(new THREE.Vector3(p.x, p.y + 2, p.z), 32 * s, 0xff7a2a, 0.5);
     this.decal(p, 6 * s);
     if (camPos) this.shake = Math.max(this.shake, Math.min(1.2, 30 * s / (camPos.distanceTo(p) + 8)));
@@ -217,7 +217,7 @@ export class FX {
     d.life = 14 + Math.random() * 6; d.burn = Math.random() < 0.5;
   }
   decal(p, size) {
-    const h = this.world.heightAt(p.x, p.z);
+    const h = this.world.floorAt(p.x, p.z, p.y + 0.5);
     if (p.y - h > 3) return;
     const m = this.decals[this.decalIdx++ % this.decals.length];
     m.position.set(p.x, h + 0.03, p.z); m.scale.setScalar(size); m.rotation.y = Math.random() * 6; m.visible = true;
@@ -238,7 +238,7 @@ export class FX {
     for (const d of this.debrisData) {
       if (d.life <= 0) continue;
       d.life -= dt; d.v.y -= 25 * dt; d.p.addScaledVector(d.v, dt);
-      const g = this.world.heightAt(d.p.x, d.p.z);
+      const g = this.world.floorAt(d.p.x, d.p.z, d.p.y + 0.5);
       if (d.p.y < g + d.s.y * 0.5) {
         if (g - d.p.y > 1.5) { d.v.x *= -0.4; d.v.z *= -0.4; d.p.x += d.v.x * dt * 2; d.p.z += d.v.z * dt * 2; }
         d.p.y = g + d.s.y * 0.5; d.v.y *= -0.35; d.v.x *= 0.7; d.v.z *= 0.7; d.w.multiplyScalar(0.7);
@@ -256,7 +256,7 @@ export class FX {
       for (const d of T2.items) {
         if (d.life <= 0) continue;
         d.life -= dt; d.v.y -= 25 * dt; d.p.addScaledVector(d.v, dt);
-        const g = this.world.heightAt(d.p.x, d.p.z);
+        const g = this.world.floorAt(d.p.x, d.p.z, d.p.y + 0.5);
         if (d.p.y < g + 0.15) {
           if (g - d.p.y > 1.5) { d.v.x *= -0.4; d.v.z *= -0.4; }
           d.p.y = g + 0.15; d.v.y *= -0.3; d.v.x *= 0.6; d.v.z *= 0.6; d.w.multiplyScalar(0.6);

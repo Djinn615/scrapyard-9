@@ -23,6 +23,7 @@
   </div>
   <div id="feed"></div>
   <canvas id="minimap" width="200" height="200"></canvas>
+  <div id="zoneName"></div>
   <div id="crosshair"></div>
   <div id="toasts"></div>
   <div id="bl" class="panel">
@@ -53,25 +54,28 @@
   <button id="tbBrake" class="tb mid"><span>DRIFT</span></button>
   <button id="tbFlip" class="tb mid hidden"><span>⟲ FLIP</span></button>
 </div>
+<canvas id="bigmap" class="hidden" width="1024" height="1024"></canvas>
 <div id="rotate"><div class="phone"></div><div>Rotate your phone to landscape</div></div>
 
 <div id="title" class="screen">
   <div class="logo"><span>SCRAPYARD</span><b>9</b></div>
   <div class="tag">VEHICULAR COMBAT // LAST CAR STANDING WINS</div>
+  <div id="diffSel"><button class="dbtn" data-d="easy">EASY</button><button class="dbtn" data-d="normal">NORMAL</button><button class="dbtn" data-d="hard">HARD</button><button class="dbtn tw" data-d="twisted">TWISTED</button></div>
+  <div id="diffDesc"></div>
   <div id="loading">Loading garage…</div>
   <button id="startBtn" class="btn hidden"><span class="deskOnly">START ENGINE</span><span class="touchOnly">TAP TO START</span></button>
   <div class="controls touchOnly">
     <div><b>Left thumb</b> drag to steer, push up for gas, pull down for brake/reverse</div>
     <div><b>FIRE</b> machine gun · <b>MSL</b> homing missile · <b>💣/🔥</b> mines or flamethrower</div>
-    <div><b>NOS</b> turbo · <b>DRIFT</b> handbrake · <b>⟲</b> flip back over</div>
+    <div><b>NOS</b> turbo · <b>DRIFT</b> handbrake · <b>⟲</b> flip back over · tap the <b>minimap</b> for the full map</div>
   </div>
   <div class="controls deskOnly">
     <div><b>W A S D</b> / <b>Arrows</b> drive</div>
     <div><b>Space</b> / <b>J</b> / Left-click machine gun</div>
     <div><b>E</b> / <b>K</b> / Right-click homing missile &nbsp; <b>Q</b> mines / flamethrower (<b>Tab</b> swap)</div>
     <div><b>Shift</b> turbo &nbsp; <b>Ctrl</b> / <b>L</b> handbrake</div>
-    <div><b>C</b> look back &nbsp; <b>R</b> reset/flip car &nbsp; <b>P</b> / <b>Esc</b> pause &nbsp; <b>M</b> mute</div>
-    <div class="dim">🎮 Gamepad: <b>RT</b> gas <b>LT</b> brake <b>L-stick</b> steer <b>A</b> gun <b>X</b> missile <b>Y</b> special <b>B</b> drift <b>LB</b> turbo <b>RB</b> swap <b>Back</b> reset</div>
+    <div><b>C</b> look back &nbsp; <b>R</b> reset/flip car &nbsp; <b>N</b> full map &nbsp; <b>P</b> / <b>Esc</b> pause &nbsp; <b>M</b> mute</div>
+    <div class="dim">🎮 Gamepad: <b>RT</b> gas <b>LT</b> brake <b>L-stick</b> steer <b>A</b> gun <b>X</b> missile <b>Y</b> special <b>B</b> drift <b>LB</b> turbo <b>RB</b> swap <b>D-pad ↑</b> map <b>Back</b> reset</div>
   </div>
 </div>
 

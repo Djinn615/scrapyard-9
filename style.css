@@ -127,3 +127,18 @@ body.touch .btn { font-size: 20px; padding: 10px 34px; }
 #rotate .phone { width: 60px; height: 100px; border: 4px solid #9fdcff; border-radius: 12px; animation: rot 1.6s ease-in-out infinite; }
 @keyframes rot { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (orientation: portrait) { body.touch #rotate { display: flex; } }
+
+/* v3: difficulty picker, full map, zone label */
+#diffSel { display: flex; gap: 8px; pointer-events: auto; }
+.dbtn { pointer-events: auto; font-family: 'Russo One'; font-size: 16px; letter-spacing: 2px; color: #cfe8ff; padding: 8px 16px; border: 2px solid rgba(160,220,255,.35); background: rgba(10,14,24,.6); transform: skewX(-12deg); cursor: pointer; }
+.dbtn.on { color: #fff; border-color: #ff5a1f; background: rgba(255,90,31,.35); box-shadow: 0 0 14px rgba(255,90,31,.5); }
+.dbtn.tw.on { border-color: #ff1f4a; background: rgba(255,31,74,.45); box-shadow: 0 0 18px rgba(255,31,74,.7); }
+#diffDesc { font-size: 15px; letter-spacing: 2px; color: #ffc9a8; min-height: 18px; }
+#minimap { pointer-events: auto; cursor: pointer; }
+#zoneName { position: absolute; top: 222px; right: 16px; width: 200px; text-align: center; font-family: 'Russo One'; font-size: 13px; letter-spacing: 3px; text-shadow: 0 0 8px currentColor; }
+#bigmap { position: fixed; z-index: 8; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(88vh, 88vw); height: min(88vh, 88vw); border-radius: 10px; border: 2px solid rgba(80,220,255,.6); box-shadow: 0 0 40px rgba(0,0,0,.7); pointer-events: auto; touch-action: none; }
+body.touch #zoneName { top: calc(max(8px, env(safe-area-inset-top)) + 116px); right: 8px; width: 112px; font-size: 10px; letter-spacing: 1px; }
+body.touch #diffSel .dbtn { font-size: 13px; padding: 6px 11px; }
+body.touch #diffDesc { font-size: 12px; }
+#tbSpecial[data-kind="super"] .spIcon::before { content: '✷'; color: #d9b8ff; }
+#tbSpecial[data-kind="super"] { border-color: #c49bff; }

@@ -5,13 +5,16 @@ const dz = v => (Math.abs(v) < DZ ? 0 : (v - Math.sign(v) * DZ) / (1 - DZ));
 export class Input {
   constructor(game) {
     this.game = game; this.keys = {}; this.mouse = { l: false, r: false };
-    this.touch = null; this.padPrev = []; this.padName = null; this.usingPad = false;
+    this.touch = null; this.padPrev = []; this.latch = { missile: false, special: false }; this.padName = null; this.usingPad = false;
     this.actions = { throttle: 0, steer: 0, mg: false, missile: false, special: false, turbo: false, handbrake: false, lookBack: false };
     const block = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
     addEventListener('keydown', e => {
       if (block.has(e.code)) e.preventDefault();
       this.keys[e.code] = true; this.usingPad = false;
       if (e.repeat) return;
+      // latch quick taps so a press+release inside one frame still fires
+      if (e.code === 'KeyE' || e.code === 'KeyK') this.latch.missile = true;
+      if (e.code === 'KeyQ' || e.code === 'KeyI') this.latch.special = true;
       const g = this.game;
       if (e.code === 'Enter') g.primary();
       if (e.code === 'KeyR') { if (g.state === 'over' || g.paused) g.restart(); else g.resetPlayer(); }
@@ -19,11 +22,13 @@ export class Input {
       if (e.code === 'KeyP' || e.code === 'Escape') g.togglePause();
       if (e.code === 'KeyM') g.audio.setMuted(!g.audio.muted);
       if (e.code === 'Tab') g.player?.cycleSpecial();
+      if (e.code === 'KeyN') g.toggleMap();
+      if (g.state === 'title' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) g.cycleDiff(e.code === 'ArrowLeft' ? -1 : 1);
     });
     addEventListener('keyup', e => { this.keys[e.code] = false; });
     addEventListener('blur', () => { this.keys = {}; this.mouse.l = this.mouse.r = false; if (this.game.state === 'play') this.game.togglePause(true); });
     const cv = document.getElementById('c');
-    cv.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.l = true; if (e.button === 2) this.mouse.r = true; });
+    cv.addEventListener('mousedown', e => { if (e.button === 0) this.mouse.l = true; if (e.button === 2) { this.mouse.r = true; this.latch.missile = true; } });
     addEventListener('mouseup', e => { if (e.button === 0) this.mouse.l = false; if (e.button === 2) this.mouse.r = false; });
     addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('gamepadconnected', e => { this.padName = e.gamepad.id; this.game.hud?.toast('🎮 Controller connected', '#9fdcff'); });
@@ -54,6 +59,8 @@ export class Input {
       if (edge(0) && (g.state === 'title' || g.state === 'over' || g.paused)) g.primary();
       if (edge(8)) { if (g.state === 'over' || g.paused) g.restart(); else g.resetPlayer(); }
       if (edge(5) || edge(13)) g.player?.cycleSpecial();
+      if (edge(12)) g.toggleMap();
+      if (g.state === 'title' && (edge(14) || edge(15))) g.cycleDiff(edge(14) ? -1 : 1);
       for (let i = 0; i < p.buttons.length; i++) this.padPrev[i] = B(i);
       break;
     }
@@ -64,6 +71,7 @@ export class Input {
       mg ||= t.fire; missile ||= t.missile; special ||= t.special; turbo ||= t.turbo; hb ||= t.brake;
     }
     a.throttle = Math.max(-1, Math.min(1, thr)); a.steer = Math.max(-1, Math.min(1, steer));
+    missile ||= this.latch.missile; special ||= this.latch.special; this.latch.missile = this.latch.special = false;
     a.mg = mg; a.missile = missile; a.special = special; a.turbo = turbo; a.handbrake = hb; a.lookBack = look;
     return a;
   }
