@@ -1,0 +1,317 @@
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import * as T from './textures.js';
+
+const BULLET_SPEED = 170;
+
+export class Weapons {
+  constructor(game) {
+    this.game = game; this.bullets = []; this.missiles = [];
+    const cap = 400;
+    const geo = new THREE.BoxGeometry(0.09, 0.09, 1); geo.translate(0, 0, -0.5);
+    this.tracers = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff }), cap);
+    this.tracers.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    this.tracers.frustumCulled = false; this.tracers.count = 0;
+    game.scene.add(this.tracers);
+    this.cap = cap;
+    this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._s = new THREE.Vector3(); this._z = new THREE.Vector3(0, 0, 1);
+    this._a = new THREE.Vector3(); this._b = new THREE.Vector3(); this._c = new THREE.Vector3(); this._d = new THREE.Vector3();
+    this.colP = new THREE.Color(5, 3.6, 1.2); this.colE = new THREE.Color(5, 0.8, 0.5);
+    // missile template
+    const tpl = new THREE.Group();
+    const bodyG = new THREE.CylinderGeometry(0.1, 0.1, 1.0, 10); bodyG.rotateX(Math.PI / 2);
+    const noseG = new THREE.ConeGeometry(0.1, 0.3, 10); noseG.rotateX(Math.PI / 2); noseG.translate(0, 0, 0.65);
+    const finG = new THREE.BoxGeometry(0.5, 0.02, 0.22); finG.translate(0, 0, -0.4);
+    const white = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 0.6, roughness: 0.3 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xb01818, metalness: 0.4, roughness: 0.4 });
+    tpl.add(new THREE.Mesh(bodyG, white), new THREE.Mesh(noseG, red));
+    const f1 = new THREE.Mesh(finG, red), f2 = new THREE.Mesh(finG, red); f2.rotation.z = Math.PI / 2; tpl.add(f1, f2);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.softDot(), color: new THREE.Color(6, 2.5, 0.6), blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.position.z = -0.6; glow.scale.setScalar(1.4); tpl.add(glow);
+    this.missileTpl = tpl;
+    this.pool = [];
+    // mine template
+    const mt = new THREE.Group();
+    const mBody = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.65, 0.22, 16), new THREE.MeshStandardMaterial({ color: 0x2a2c30, metalness: 0.8, roughness: 0.4 }));
+    mBody.position.y = 0.11; mBody.castShadow = true;
+    const mTop = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 0.12, 12), new THREE.MeshStandardMaterial({ color: 0x8a1010, metalness: 0.5, roughness: 0.4 }));
+    mTop.position.y = 0.27;
+    const mLight = new THREE.Sprite(new THREE.SpriteMaterial({ map: T.softDot(), color: new THREE.Color(6, 0.3, 0.2), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    mLight.position.y = 0.42; mLight.scale.setScalar(0.9); mLight.name = 'light';
+    mt.add(mBody, mTop, mLight);
+    this.mineTpl = mt; this.mines = []; this.minePool = [];
+  }
+
+  mine(p, owner) {
+    const g = this.game;
+    if (this.mines.length >= 24) this.detonate(this.mines[0], null);
+    const mesh = this.minePool.pop() || this.mineTpl.clone();
+    const y = g.world.heightAt(p.x, p.z);
+    mesh.position.set(p.x, y, p.z); mesh.visible = true; g.scene.add(mesh);
+    this.mines.push({ p: new THREE.Vector3(p.x, y, p.z), owner, age: 0, armed: false, mesh, light: mesh.getObjectByName('light') });
+    g.audio.play('mine', owner.isPlayer ? 0.8 : g.volAt(p));
+  }
+  detonate(m, victim) {
+    const g = this.game, i = this.mines.indexOf(m);
+    if (i >= 0) this.mines.splice(i, 1);
+    m.mesh.visible = false; g.scene.remove(m.mesh); this.minePool.push(m.mesh);
+    const c = this._a.copy(m.p); c.y += 0.5;
+    g.fx.explosion(c, 0.85, g.camera.position);
+    g.audio.play('boom', g.volAt(c) * 0.8);
+    for (const car of g.cars) {
+      const d = car.center(this._c).distanceTo(c);
+      if (d > 6.5) continue;
+      const k = car === victim ? 1 : Math.max(0, 1 - d / 6.5);
+      if (car.alive) car.damage((car === victim ? 34 : 24 * k), m.owner, this._b.copy(car.pos).setY(car.pos.y + 0.2), 0.3 * k);
+      const push = this._d.copy(car.pos).sub(c); push.y = 0; if (push.lengthSq() < 0.01) push.set(Math.random() - 0.5, 0, Math.random() - 0.5); push.normalize();
+      car.vel.addScaledVector(push, 5 * k / car.stats.mass);
+      // big pop from underneath: mines are what flip cars
+      const axis = this._b.set(push.z, 0, -push.x);
+      car.launch((car === victim ? 12 : 8 * k) / Math.sqrt(car.stats.mass), (car === victim ? 6 : 4 * k) / car.stats.mass, axis);
+      if (car.isPlayer) g.fx.shake = Math.max(g.fx.shake, 0.5 + 0.4 * k);
+    }
+  }
+  flame(car, dt) {
+    const g = this.game;
+    car.fuel = Math.max(0, car.fuel - dt * 20);
+    const fm = car.model.flameMuzzle;
+    const p = car.body.localToWorld(this._a.copy(fm).setY(fm.y - car.ch));
+    const dir = car.muzzleDir(this._b);
+    const n = g.fx.q > 0.7 ? 3 : 2;
+    for (let i = 0; i < n; i++) {
+      const sp = 20 + Math.random() * 8;
+      g.fx.add.spawn(p.x, p.y, p.z, dir.x * sp + car.vel.x + (Math.random() - 0.5) * 3, dir.y * sp + (Math.random() - 0.2) * 2.5, dir.z * sp + car.vel.z + (Math.random() - 0.5) * 3,
+        0.45 + Math.random() * 0.2, 0.5, 3.2, [2.6, 1.1, 0.25, 0.85], [0.7, 0.1, 0.02, 0], 1.8, -2, (Math.random() - 0.5) * 4);
+    }
+    if (Math.random() < 0.3) g.fx.smoke.spawn(p.x + dir.x * 10, p.y + 1, p.z + dir.z * 10, dir.x * 5, 2, dir.z * 5, 1.2, 1.5, 4, [0.15, 0.13, 0.12, 0.4], [0.05, 0.05, 0.05, 0], 1, -0.5);
+    g.audio.flame(car.isPlayer ? 1 : g.volAt(car.pos) * 0.7);
+    for (const c of g.cars) {
+      if (c === car || !c.alive) continue;
+      const cc = c.center(this._c), to = this._d.copy(cc).sub(p), d = to.length();
+      if (d > 14) continue;
+      to.divideScalar(d);
+      if (to.dot(dir) < 0.92 && d > 3) continue;
+      if (!g.world.segmentClear(p, cc, 2)) continue;
+      c.damage(30 * dt, car, Math.random() < 0.05 ? cc : null, 0.05);
+      c.burning = Math.max(c.burning, 2.5); c.burnBy = car;
+    }
+  }
+
+  bullet(p, dir, owner, dmg) {
+    if (this.bullets.length >= this.cap) this.bullets.shift();
+    const v = dir.clone().multiplyScalar(BULLET_SPEED);
+    v.x += owner.vel.x; v.z += owner.vel.z;
+    this.bullets.push({ p: p.clone(), v, life: 0.9, owner, dmg, age: 0 });
+  }
+
+  missile(p, dir, owner, target, dmg) {
+    let mesh = this.pool.pop();
+    if (!mesh) mesh = this.missileTpl.clone();
+    mesh.visible = true; this.game.scene.add(mesh);
+    const m = { p: p.clone(), dir: dir.clone(), speed: 26 + Math.hypot(owner.vel.x, owner.vel.z), life: 4.5, owner, target, dmg, mesh, age: 0 };
+    mesh.position.copy(m.p); mesh.lookAt(this._a.copy(m.p).add(m.dir));
+    this.missiles.push(m);
+  }
+
+  // closest point on segment ab to c, returns squared distance and t
+  _segDist(a, b, c) {
+    const abx = b.x - a.x, aby = b.y - a.y, abz = b.z - a.z;
+    const l2 = abx * abx + aby * aby + abz * abz || 1e-6;
+    let t = ((c.x - a.x) * abx + (c.y - a.y) * aby + (c.z - a.z) * abz) / l2;
+    t = Math.max(0, Math.min(1, t));
+    const dx = a.x + abx * t - c.x, dy = a.y + aby * t - c.y, dz = a.z + abz * t - c.z;
+    return [dx * dx + dy * dy + dz * dz, t];
+  }
+
+  update(dt) {
+    const g = this.game, W = g.world, cars = g.cars;
+    let n = 0;
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i];
+      b.life -= dt; b.age += dt;
+      const a = this._a.copy(b.p);
+      const e = this._b.copy(b.p).addScaledVector(b.v, dt);
+      let hitT = 2, hitCar = null;
+      for (const c of cars) {
+        if (c === b.owner) continue;
+        const cc = c.center(this._c);
+        const [d2, t] = this._segDist(a, e, cc);
+        const r = c.radius + 0.15;
+        if (d2 < r * r && t < hitT) { hitT = t; hitCar = c; }
+      }
+      const steps = 4;
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps; if (t >= hitT) break;
+        if (W.solidAt(a.x + (e.x - a.x) * t, a.y + (e.y - a.y) * t, a.z + (e.z - a.z) * t)) { hitT = t; hitCar = null; break; }
+      }
+      if (hitT <= 1) {
+        const hp = this._d.copy(a).lerp(e, hitT);
+        if (hitCar) {
+          if (hitCar.alive) hitCar.damage(b.dmg, b.owner, hp, Math.random() < 0.12 ? 0.06 : 0);
+          g.fx.sparks(hp, 5, b.owner.isPlayer ? [5, 3.5, 1.4, 1] : [5, 1, 0.6, 1]);
+          if (b.owner.isPlayer || hitCar.isPlayer) g.audio.play('hit', 0.7);
+        } else g.fx.dust(hp);
+        this.bullets.splice(i, 1); continue;
+      }
+      b.p.copy(e);
+      if (b.life <= 0) { this.bullets.splice(i, 1); continue; }
+      // tracer
+      const len = Math.min(4, b.age * BULLET_SPEED);
+      this._q.setFromUnitVectors(this._z, this._c.copy(b.v).normalize());
+      this._m.compose(b.p, this._q, this._s.set(1, 1, len));
+      this.tracers.setMatrixAt(n, this._m);
+      this.tracers.setColorAt(n, b.owner.isPlayer ? this.colP : this.colE);
+      n++;
+    }
+    this.tracers.count = n;
+    this.tracers.instanceMatrix.needsUpdate = true;
+    if (this.tracers.instanceColor) this.tracers.instanceColor.needsUpdate = true;
+
+    for (let i = this.mines.length - 1; i >= 0; i--) {
+      const m = this.mines[i];
+      m.age += dt;
+      if (!m.armed && m.age > 0.8) m.armed = true;
+      m.light.material.opacity = m.armed ? (Math.floor(m.age * 4) % 2 ? 1 : 0.2) : 0.4;
+      if (m.age > 45) { this.detonate(m, null); continue; }
+      if (!m.armed) continue;
+      for (const c of cars) {
+        if (!c.alive || (c === m.owner && m.age < 2.5)) continue;
+        if (Math.hypot(c.pos.x - m.p.x, c.pos.z - m.p.z) < c.radius + 0.9 && Math.abs(c.pos.y - m.p.y) < 2) { this.detonate(m, c); break; }
+      }
+    }
+    for (let i = this.missiles.length - 1; i >= 0; i--) {
+      const m = this.missiles[i];
+      m.life -= dt; m.age += dt;
+      if (m.target && !m.target.alive) m.target = null;
+      if (!m.target && m.age > 0.15) m.target = this.findTarget(m.p, m.dir, m.owner, 0.85, 90);
+      if (m.target) {
+        const want = m.target.center(this._c).addScaledVector(m.target.vel, 0.12).sub(m.p).normalize();
+        const ang = Math.acos(Math.max(-1, Math.min(1, want.dot(m.dir))));
+        const maxA = (m.age < 0.25 ? 1.2 : 3.2) * dt;
+        if (ang > 1e-4) m.dir.lerp(want, Math.min(1, maxA / ang)).normalize();
+      } else m.dir.y -= 0.02 * dt;
+      m.speed = Math.min(72, m.speed + 70 * dt);
+      const prev = this._a.copy(m.p);
+      m.p.addScaledVector(m.dir, m.speed * dt);
+      m.mesh.position.copy(m.p); m.mesh.lookAt(this._b.copy(m.p).add(m.dir));
+      g.fx.trail(this._b.copy(m.p).addScaledVector(m.dir, -0.7), m.dir);
+      let hit = null, boom = false;
+      for (const c of cars) {
+        if (c === m.owner && m.age < 0.6) continue;
+        const [d2] = this._segDist(prev, m.p, c.center(this._c));
+        const r = c.radius + 0.5;
+        if (d2 < r * r) { hit = c; boom = true; break; }
+      }
+      if (!boom && (W.solidAt(m.p.x, m.p.y, m.p.z) || m.life <= 0)) boom = true;
+      if (boom) { this.explode(m, hit); this.missiles.splice(i, 1); }
+    }
+  }
+
+  findTarget(p, dir, owner, minDot, range) {
+    let best = null, bs = -Infinity;
+    for (const c of this.game.cars) {
+      if (c === owner || !c.alive) continue;
+      const d = this._d.copy(c.pos).sub(p); d.y = 0;
+      const dist = d.length(); if (dist > range || dist < 2) continue;
+      d.divideScalar(dist);
+      const dd = this._c.set(dir.x, 0, dir.z).normalize().dot(d);
+      if (dd < minDot) continue;
+      const score = dd * 2 - dist / range;
+      if (score > bs) { bs = score; best = c; }
+    }
+    return best;
+  }
+
+  explode(m, hitCar) {
+    const g = this.game;
+    m.mesh.visible = false; g.scene.remove(m.mesh); this.pool.push(m.mesh);
+    if (hitCar) g.fx.explosion(m.p, 0.75, g.camera.position); else g.fx.smallBoom(m.p);
+    g.audio.play(hitCar ? 'boom' : 'smallboom', g.volAt(m.p) * (hitCar ? 0.7 : 1));
+    const R = 7;
+    for (const c of g.cars) {
+      const cc = c.center(this._c);
+      const d = cc.distanceTo(m.p);
+      if (d > R && c !== hitCar) continue;
+      const k = c === hitCar ? 1 : Math.max(0, 1 - d / R);
+      let dmg = c === hitCar ? m.dmg : m.dmg * 0.55 * k;
+      if (c === m.owner) dmg *= 0.3;
+      if (c.alive) c.damage(dmg, m.owner, m.p, c === hitCar ? 0.28 : 0.12 * k);
+      const push = this._d.copy(cc).sub(m.p); push.y = 0;
+      if (push.lengthSq() < 1e-4) push.copy(m.dir); push.y = 0; push.normalize();
+      const f = (c === hitCar ? 8 : 6 * k) / c.stats.mass;
+      c.vel.addScaledVector(push, f);
+      c.launch((c === hitCar ? 6 : 4 * k) / c.stats.mass, (c === hitCar ? 3.2 : 2 * k) / c.stats.mass, this._b.set(push.z, 0, -push.x));
+      if (c.isPlayer) g.fx.shake = Math.max(g.fx.shake, 0.6 * k + (c === hitCar ? 0.4 : 0));
+    }
+  }
+
+  reset() {
+    this.bullets.length = 0; this.tracers.count = 0;
+    for (const m of this.missiles) { m.mesh.visible = false; this.game.scene.remove(m.mesh); this.pool.push(m.mesh); }
+    this.missiles.length = 0;
+    for (const m of this.mines) { m.mesh.visible = false; this.game.scene.remove(m.mesh); this.minePool.push(m.mesh); }
+    this.mines.length = 0;
+  }
+}
+
+export class Pickups {
+  constructor(game) {
+    this.game = game; this.items = [];
+    const cols = { health: 0x2bff88, missile: 0xff8a1f, ammo: 0xffd22b, turbo: 0x33c8ff, mine: 0xff3a5a, flame: 0xff6a00 };
+    this.cols = cols;
+    const mats = {}, beamTex = T.radial('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    const crateG = new RoundedBoxGeometry(1.4, 1.4, 1.4, 3, 0.18);
+    const beamG = new THREE.CylinderGeometry(0.9, 0.9, 9, 20, 1, true); beamG.translate(0, 4.5, 0);
+    const ringG = new THREE.RingGeometry(1.2, 1.6, 40); ringG.rotateX(-Math.PI / 2);
+    for (const k of Object.keys(cols)) {
+      const icon = T.iconTexture(k);
+      mats[k] = {
+        crate: new THREE.MeshStandardMaterial({ map: icon, emissiveMap: icon, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.35, metalness: 0.5 }),
+        beam: new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[k]).multiplyScalar(1.6), transparent: true, opacity: 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        ring: new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[k]).multiplyScalar(2.5), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+      };
+    }
+    for (const s of game.world.pickupSpots) {
+      const grp = new THREE.Group(); grp.position.set(s.x, s.y, s.z);
+      const crate = new THREE.Mesh(crateG, mats[s.type].crate); crate.castShadow = true; crate.position.y = 1.4;
+      const beam = new THREE.Mesh(beamG, mats[s.type].beam);
+      const ring = new THREE.Mesh(ringG, mats[s.type].ring); ring.position.y = 0.06;
+      grp.add(crate, beam, ring); game.scene.add(grp);
+      this.items.push({ ...s, grp, crate, active: true, timer: 0, phase: Math.random() * 6 });
+    }
+  }
+  update(dt, t) {
+    const g = this.game;
+    for (const it of this.items) {
+      if (!it.active) {
+        it.timer -= dt;
+        if (it.timer <= 0) { it.active = true; it.grp.visible = true; it.grp.scale.setScalar(0.01); }
+        continue;
+      }
+      if (it.grp.scale.x < 1) it.grp.scale.setScalar(Math.min(1, it.grp.scale.x + dt * 3));
+      it.crate.rotation.y = t * 1.5 + it.phase; it.crate.position.y = 1.4 + Math.sin(t * 2.5 + it.phase) * 0.2;
+      if (g.state !== 'play') continue;
+      for (const c of g.cars) {
+        if (!c.alive) continue;
+        if (Math.hypot(c.pos.x - it.x, c.pos.z - it.z) > 2.8 || Math.abs(c.pos.y - it.y) > 2.5) continue;
+        if (this.apply(it, c)) break;
+      }
+    }
+  }
+  apply(it, c) {
+    const g = this.game, s = c.stats;
+    let msg = '';
+    if (it.type === 'health') { if (c.hp >= s.hp) return false; const a = Math.min(50, s.hp - c.hp); c.hp += a; msg = `+${Math.round(a)} ARMOR`; }
+    else if (it.type === 'missile') { if (c.isPlayer) { if (c.missiles >= 14) return false; c.missiles = Math.min(14, c.missiles + 4); } msg = '+4 HOMING MISSILES'; }
+    else if (it.type === 'ammo') { if (c.isPlayer) { if (c.mg >= 500) return false; c.mg = Math.min(500, c.mg + 150); } msg = '+150 MG ROUNDS'; }
+    else if (it.type === 'mine') { if (c.mines >= 9) return false; c.mines = Math.min(9, c.mines + 3); c.special = 'mine'; msg = '+3 MINES'; }
+    else if (it.type === 'flame') { if (c.fuel >= 100) return false; c.fuel = 100; c.special = 'flame'; msg = 'FLAMETHROWER'; }
+    else { if (c.turbo > 0.95) return false; c.turbo = 1; msg = 'TURBO REFILLED'; }
+    it.active = false; it.grp.visible = false; it.timer = 14;
+    const col = new THREE.Color(this.cols[it.type]);
+    g.fx.pickupBurst(new THREE.Vector3(it.x, it.y + 1.4, it.z), [col.r * 4, col.g * 4, col.b * 4, 1]);
+    if (c.isPlayer) { g.audio.play('pickup'); g.hud.toast(msg, '#' + col.getHexString()); }
+    return true;
+  }
+  reset() { for (const it of this.items) { it.active = true; it.grp.visible = true; it.grp.scale.setScalar(1); it.timer = 0; } }
+}

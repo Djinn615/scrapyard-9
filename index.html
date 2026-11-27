@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#05060a">
+<title>SCRAPYARD 9 — Car Combat</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vignette"></div>
+<div id="tags"></div>
+<div id="lock"></div>
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div class="pill"><span class="lbl">ENEMIES</span><span id="enemyCount">4</span></div>
+    <div class="pill"><span class="lbl">TIME</span><span id="timer">0:00</span></div>
+  </div>
+  <div id="feed"></div>
+  <canvas id="minimap" width="200" height="200"></canvas>
+  <div id="crosshair"></div>
+  <div id="toasts"></div>
+  <div id="bl" class="panel">
+    <div class="pname">REAPER <small>// PLAYER</small></div>
+    <div class="bar hp"><div id="hpGhost"></div><div id="hpFill"></div><span id="hpText">150</span></div>
+    <div class="row"><span class="lbl">TURBO</span><div class="bar turbo"><div id="turboFill"></div></div></div>
+    <div class="speed"><span id="speed">0</span> <small>KM/H</small></div>
+  </div>
+  <div id="br" class="panel">
+    <div class="weap"><span class="key">SPACE</span><span class="wname">TWIN MG</span><span id="mgCount" class="count">300</span></div>
+    <div class="weap"><span class="key">E</span><span class="wname">HOMING MISSILE</span><span id="msCount" class="count orange">6</span></div>
+    <div id="msPips"></div>
+    <div class="weap special"><span class="key">Q</span><span class="wname" id="spName">MINES</span><span id="spCount" class="count red">0</span></div>
+    <div class="hintline" id="spHint">TAB swaps special · R resets car</div>
+  </div>
+  <div id="bigText"></div>
+</div>
+
+<div id="touch" class="hidden">
+  <div id="stickZone"></div>
+  <div id="stickBase"></div><div id="stickKnob"></div>
+  <button id="tbPause" class="tb small">II</button>
+  <button id="tbFire" class="tb big"><span>FIRE</span></button>
+  <button id="tbMissile" class="tb"><span>MSL</span><b id="tbMissileN">6</b></button>
+  <button id="tbSpecial" class="tb" data-kind="mine"><span class="spIcon"></span><b id="tbSpecialN">0</b></button>
+  <button id="tbSwap" class="tb tiny hidden">⇄</button>
+  <button id="tbTurbo" class="tb mid"><i id="tbTurboFill"></i><span>NOS</span></button>
+  <button id="tbBrake" class="tb mid"><span>DRIFT</span></button>
+  <button id="tbFlip" class="tb mid hidden"><span>⟲ FLIP</span></button>
+</div>
+<div id="rotate"><div class="phone"></div><div>Rotate your phone to landscape</div></div>
+
+<div id="title" class="screen">
+  <div class="logo"><span>SCRAPYARD</span><b>9</b></div>
+  <div class="tag">VEHICULAR COMBAT // LAST CAR STANDING WINS</div>
+  <div id="loading">Loading garage…</div>
+  <button id="startBtn" class="btn hidden"><span class="deskOnly">START ENGINE</span><span class="touchOnly">TAP TO START</span></button>
+  <div class="controls touchOnly">
+    <div><b>Left thumb</b> drag to steer, push up for gas, pull down for brake/reverse</div>
+    <div><b>FIRE</b> machine gun · <b>MSL</b> homing missile · <b>💣/🔥</b> mines or flamethrower</div>
+    <div><b>NOS</b> turbo · <b>DRIFT</b> handbrake · <b>⟲</b> flip back over</div>
+  </div>
+  <div class="controls deskOnly">
+    <div><b>W A S D</b> / <b>Arrows</b> drive</div>
+    <div><b>Space</b> / <b>J</b> / Left-click machine gun</div>
+    <div><b>E</b> / <b>K</b> / Right-click homing missile &nbsp; <b>Q</b> mines / flamethrower (<b>Tab</b> swap)</div>
+    <div><b>Shift</b> turbo &nbsp; <b>Ctrl</b> / <b>L</b> handbrake</div>
+    <div><b>C</b> look back &nbsp; <b>R</b> reset/flip car &nbsp; <b>P</b> / <b>Esc</b> pause &nbsp; <b>M</b> mute</div>
+    <div class="dim">🎮 Gamepad: <b>RT</b> gas <b>LT</b> brake <b>L-stick</b> steer <b>A</b> gun <b>X</b> missile <b>Y</b> special <b>B</b> drift <b>LB</b> turbo <b>RB</b> swap <b>Back</b> reset</div>
+  </div>
+</div>
+
+<div id="pause" class="screen hidden">
+  <div class="logo small"><span>PAUSED</span></div>
+  <button id="resumeBtn" class="btn">RESUME</button>
+  <button id="restartBtn2" class="btn ghost">RESTART</button>
+  <div class="qrow">GRAPHICS <button class="qbtn" data-q="low">LOW</button><button class="qbtn" data-q="medium">MED</button><button class="qbtn" data-q="high">HIGH</button> <label><input type="checkbox" id="autoQ" checked> auto</label></div>
+</div>
+
+<div id="over" class="screen hidden">
+  <div id="overTitle" class="logo"><span>VICTORY</span></div>
+  <div id="overStats" class="tag"></div>
+  <button id="restartBtn" class="btn">PLAY AGAIN</button>
+  <div class="hint">Press <b>R</b> or <b>Enter</b></div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
