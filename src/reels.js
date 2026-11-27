@@ -2,7 +2,7 @@
 // Real game mechanics (normal cars, normal weapons, normal specials); only placement, timing, slow-mo and cameras are scripted.
 // Only loaded when the URL has ?reel=..., so normal players never download or see it.
 import * as THREE from 'three';
-import { driverById, GOONS, BOSS } from './drivers.js?v=7';
+import { driverById, GOONS, BOSS } from './drivers.js?v=8';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));

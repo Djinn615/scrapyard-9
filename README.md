@@ -23,7 +23,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
 
 - Hidden `?autopilot=1` and `?reel=<name>` modes plus a deterministic recorder for vertical trailer and social clips (see "Capture modes" below).
 - 9:16 windows get a higher, further-back chase camera so the whole fight fits.
-- Cache-busting bumped to `?v=7`.
+- Cache-busting bumped to `?v=8`.
 
 ## What's new in v5 (asset overhaul)
 - **Real models instead of boxes.** The city now uses free CC0 packs from Kenney:
@@ -47,7 +47,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
   - Medium and low quality use Kenney's low-detail buildings downtown.
   - The whole game is about 7 MB.
 - Asset pipeline: `tools/buildkit.mjs` (gltf-transform + meshoptimizer) rebuilds `assets/models/kit-*.glb` from the downloaded packs.
-- Cache-busting is now `?v=7`.
+- Cache-busting is now `?v=8`.
 
 ## What's new in v4
 - **Five playable drivers**, each with their own car, paint, trim, stats and a recharging special weapon (☠ slot, Q / Y / touch special button):

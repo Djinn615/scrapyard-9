@@ -52,6 +52,10 @@ export class Props {
         const heads = new THREE.InstancedMesh(hg, new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.4, 2.4) }), list.length);
         list.forEach((s, i) => { im.getMatrixAt(i, m4); heads.setMatrixAt(i, m4); });
         heads.computeBoundingSphere(); S.add(heads); this.lampHeads = heads;
+        // v7: warm light pool on the road under every lamp head (one instanced additive quad, works on every tier)
+        const pm = new THREE.MeshBasicMaterial({ map: game.glowTex, color: new THREE.Color(1.0, 0.62, 0.3), transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false });
+        const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(11, 11).rotateX(-Math.PI / 2), pm, list.length); pools.renderOrder = 1;
+        S.add(pools); this.lampPools = pools; this.headOff = new THREE.Vector3(0.5, 7, 0); this.placePools();
       }
     }
     this._v = new THREE.Vector3(); this._z = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -72,8 +76,20 @@ export class Props {
       if (type === 'lamp' && this.lampHeads) { // glow quad under the end of the curved arm
         const cz = (M.box.min.z + M.box.max.z) / 2, arm = ((-M.box.min.z > M.box.max.z ? M.box.min.z : M.box.max.z) - cz) * s;
         this.lampHeads.geometry.dispose(); this.lampHeads.geometry = new THREE.BoxGeometry(0.45, 0.12, 0.9).translate(0, h - 0.35, arm * 0.85); this.lampHeads.computeBoundingSphere();
+        this.headOff = new THREE.Vector3(0, h - 0.35, arm * 0.85); this.placePools();
       }
     }
+  }
+  placePools() { // pool quad sits on the ground under the lamp head; dead lamps get no pool
+    if (!this.lampPools) return; const m = new THREE.Matrix4(), t = new THREE.Matrix4().makeTranslation(this.headOff.x, 0.07, this.headOff.z);
+    for (const it of this.items) if (it.type === 'lamp') { this.lampPools.setMatrixAt(it.i, it.alive ? m.multiplyMatrices(it.base, t) : this._z); it.head = new THREE.Vector3().copy(this.headOff).applyMatrix4(it.base); }
+    this.lampPools.instanceMatrix.needsUpdate = true; this.lampPools.computeBoundingSphere();
+  }
+  nearLamps(p, lights) { // park the high-tier lamp lights on the nearest live lamp heads
+    const best = [];
+    for (const it of this.items) if (it.type === 'lamp' && it.alive && it.head) { const d = (it.head.x - p.x) ** 2 + (it.head.z - p.z) ** 2; if (d < 3600) best.push([d, it]); }
+    best.sort((a, b) => a[0] - b[0]);
+    lights.forEach((l, i) => { const it = best[i]?.[1]; if (it) l.position.set(it.head.x, it.head.y - 0.4, it.head.z); else l.position.set(0, -50, 0); });
   }
   _k(x, z) { return Math.floor(x / CELL) + ',' + Math.floor(z / CELL); }
   near(x, z, fn) {
@@ -84,7 +100,7 @@ export class Props {
     if (!it.alive) return;
     const g = this.game, fx = g.fx; it.alive = false;
     it.im.setMatrixAt(it.i, this._z); it.im.instanceMatrix.needsUpdate = true;
-    if (it.type === 'lamp' && this.lampHeads) { this.lampHeads.setMatrixAt(it.i, this._z); this.lampHeads.instanceMatrix.needsUpdate = true; }
+    if (it.type === 'lamp' && this.lampHeads) { this.lampHeads.setMatrixAt(it.i, this._z); this.lampHeads.instanceMatrix.needsUpdate = true; if (this.lampPools) { this.lampPools.setMatrixAt(it.i, this._z); this.lampPools.instanceMatrix.needsUpdate = true; } }
     const p = this._v.set(it.x, it.y + Math.min(1.2, it.h / 2), it.z);
     if (it.type === 'barrel') { this.blast(p.clone(), by); return; }
     if (it.type === 'crate') { for (let k = 0; k < 6; k++) fx.spawnDebris(p, 6, 0.25 + Math.random() * 0.3); fx.dust(p); g.audio.play('crash', g.volAt(p) * 0.5); }
@@ -131,5 +147,6 @@ export class Props {
   }
   reset() {
     for (const it of this.items) { it.alive = true; it.hpNow = TYPES[it.type].hp; it.im.setMatrixAt(it.i, it.base); it.im.instanceMatrix.needsUpdate = true; if (it.type === 'lamp' && this.lampHeads) { this.lampHeads.setMatrixAt(it.i, it.base); this.lampHeads.instanceMatrix.needsUpdate = true; } }
+    this.placePools();
   }
 }
