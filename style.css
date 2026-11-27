@@ -142,3 +142,32 @@ body.touch #diffSel .dbtn { font-size: 13px; padding: 6px 11px; }
 body.touch #diffDesc { font-size: 12px; }
 #tbSpecial[data-kind="super"] .spIcon::before { content: '✷'; color: #d9b8ff; }
 #tbSpecial[data-kind="super"] { border-color: #c49bff; }
+
+/* ---- v4: driver select, zone banner, intro ---- */
+#select { justify-content: center; gap: 1.2vh; background: linear-gradient(90deg, rgba(5,6,10,.92) 0%, rgba(5,6,10,.55) 45%, rgba(5,6,10,0) 70%); align-items: flex-start; padding-left: 4vw; }
+#select .selTop { font-family: 'Russo One', sans-serif; letter-spacing: .3em; color: #ff5a6a; font-size: clamp(12px, 2.2vh, 18px); }
+#selChips { display: flex; flex-wrap: wrap; gap: 6px; max-width: 46vw; }
+#selChips .chip { font: 700 clamp(11px, 1.9vh, 15px) 'Rajdhani', sans-serif; letter-spacing: .08em; padding: .45em .8em; border: 1px solid color-mix(in srgb, var(--c) 60%, transparent); background: rgba(0,0,0,.45); color: #ddd; border-radius: 4px; cursor: pointer; }
+#selChips .chip.on { background: color-mix(in srgb, var(--c) 30%, #000); color: #fff; border-color: var(--c); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 60%, transparent); }
+.selCard { display: flex; align-items: center; gap: 10px; max-width: 48vw; }
+.selArrow { font-size: clamp(26px, 6vh, 46px); background: none; border: none; color: #fff; opacity: .8; cursor: pointer; padding: 0 6px; }
+.selInfo { min-width: 0; }
+#selName { font-family: 'Russo One', sans-serif; font-size: clamp(24px, 6.5vh, 54px); line-height: 1; text-shadow: 0 0 18px currentColor; }
+#selBio { font: italic 500 clamp(12px, 2.3vh, 18px) 'Rajdhani', sans-serif; color: #c9c2d6; margin: .4em 0 .6em; }
+#selBars .sbar { display: flex; align-items: center; gap: 8px; font: 700 clamp(10px, 1.8vh, 14px) 'Rajdhani', sans-serif; color: #aaa; letter-spacing: .12em; margin: 2px 0; }
+#selBars .sbar span { width: 6.5em; }
+#selBars i { display: flex; gap: 3px; }
+#selBars em, #selBars u { display: block; width: clamp(14px, 3vw, 26px); height: 7px; background: #ff3a4a; transform: skewX(-20deg); }
+#selBars u { background: rgba(255,255,255,.12); }
+#selSpecial { font: 600 clamp(12px, 2.2vh, 17px) 'Rajdhani', sans-serif; color: #e8e8e8; margin-top: .6em; max-width: 40vw; }
+.selBtns { display: flex; gap: 10px; }
+.btn.small { padding: .5em 1.2em; font-size: .8em; }
+#zoneBanner { position: fixed; left: 0; right: 0; top: 18vh; text-align: center; pointer-events: none; opacity: 0; z-index: 30; font-family: 'Russo One', sans-serif; }
+#zoneBanner span { display: block; font-size: clamp(28px, 9vh, 80px); letter-spacing: .12em; color: #fff; text-shadow: 0 0 24px #ff2a4a, 0 4px 0 #000; }
+#zoneBanner small { display: block; font: 700 clamp(12px, 2.6vh, 20px) 'Rajdhani', sans-serif; letter-spacing: .4em; color: #ffcf9a; }
+#zoneBanner.on { animation: zb 1.3s ease-out forwards; }
+@keyframes zb { 0% { opacity: 0; transform: translateY(12px) scale(1.06); } 15% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+#introSkip { position: fixed; bottom: 5vh; left: 0; right: 0; text-align: center; font: 700 clamp(11px, 2vh, 15px) 'Rajdhani', sans-serif; letter-spacing: .3em; color: rgba(255,255,255,.7); z-index: 30; pointer-events: none; animation: blink2 1.4s infinite; }
+@keyframes blink2 { 50% { opacity: .35; } }
+#tbSpecial[data-kind="drv"] .spIcon::before { content: '☠'; }
+#tbSpecial[data-kind="drv"].charging { opacity: .55; }

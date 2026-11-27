@@ -7,40 +7,42 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World } from './world.js';
-import { FX } from './fx.js';
-import { Car, buildPlayerModel, buildEnemyModel, STATS } from './cars.js';
-import { Weapons, Pickups } from './weapons.js';
-import { Props } from './props.js';
-import { HUD } from './hud.js';
-import { Audio } from './audio.js';
-import { Input } from './input.js';
-import { TouchControls } from './touch.js';
-import { TIERS, ORDER, isTouchDevice } from './quality.js';
-import * as T from './textures.js';
+import { World } from './world.js?v=4';
+import { FX } from './fx.js?v=4';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, STATS } from './cars.js?v=4';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=4';
+import { Weapons, Pickups } from './weapons.js?v=4';
+import { Props } from './props.js?v=4';
+import { HUD } from './hud.js?v=4';
+import { Audio } from './audio.js?v=4';
+import { Input } from './input.js?v=4';
+import { TouchControls } from './touch.js?v=4';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=4';
+import * as T from './textures.js?v=4';
 
 const params = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
 
-const ROSTER = [
-  { kind: 'truck', name: 'BOXCUTTER', color: '#ffb02a', fuel: 60 },
-  { kind: 'police', name: 'BADGE 13', color: '#3aa0ff' },
-  { kind: 'police', name: 'RED SIREN', color: '#ff3a4a', tint: [1, 0.42, 0.4] },
-  { kind: 'police', name: 'NIGHTSHADE', color: '#b066ff', tint: [0.55, 0.45, 0.95], mines: 3 },
-  { kind: 'truck', name: 'BULLDOZER', color: '#7dff5a', tint: [0.6, 1, 0.5], mines: 2 },
-  { kind: 'police', name: 'HALO', color: '#f2f2f2', tint: [1.35, 1.35, 1.35] },
-  { kind: 'police', name: 'VIPER', color: '#2affc8', tint: [0.4, 1, 0.8], fuel: 40 },
-  { kind: 'truck', name: 'RUST BUCKET', color: '#c87a3a', tint: [0.9, 0.55, 0.35] },
-];
-const BOSS = { kind: 'boss', name: 'JUGGERNAUT', color: '#ff2020', tint: [0.32, 0.3, 0.3], mines: 4, supers: 1 };
 // enemy damage multiplies the (already v1+) base STATS; hunters = how many AIs may chase the player at once
 export const DIFFS = {
-  easy: { name: 'EASY', desc: '6 rivals · forgiving aim · no boss', enemies: 6, dmg: 0.7, hp: 0.85, playerHp: 200, maxHunters: 2, playerBias: 10, sight: 90, aimCone: 0.16, aimDot: 0.975, spread: 0.08, mgRange: 50, missileCd: [9, 7], burst: [0.5, 0.6], pause: [1.0, 1.0], grace: 5, retreatAt: 0.3, dodge: 0.2, flank: 0.4, hunt: 0.2, ram: 0.7, infight: 0.8, boss: 0 },
-  normal: { name: 'NORMAL', desc: '7 rivals · they flank & hunt · boss after 3 kills', enemies: 7, dmg: 1.1, hp: 1.0, playerHp: 160, maxHunters: 4, playerBias: 60, sight: 135, aimCone: 0.22, aimDot: 0.96, spread: 0.05, mgRange: 62, missileCd: [5, 5], burst: [0.8, 1.0], pause: [0.5, 0.8], grace: 3, retreatAt: 0.35, dodge: 0.5, flank: 1, hunt: 0.62, ram: 1.0, infight: 0.45, boss: 3 },
-  hard: { name: 'HARD', desc: '8 rivals · sharp aim · dodge missiles · boss', enemies: 8, dmg: 1.35, hp: 1.2, playerHp: 160, maxHunters: 5, playerBias: 75, sight: 150, aimCone: 0.26, aimDot: 0.95, spread: 0.035, mgRange: 70, missileCd: [3.5, 3.5], burst: [1.0, 1.2], pause: [0.35, 0.5], grace: 2, retreatAt: 0.4, dodge: 0.75, flank: 1, hunt: 0.7, ram: 1.15, infight: 0.38, boss: 3 },
-  twisted: { name: 'TWISTED', desc: '8 rivals · everyone wants you dead · early boss', enemies: 8, dmg: 1.8, hp: 1.4, playerHp: 140, maxHunters: 6, playerBias: 100, sight: 180, aimCone: 0.3, aimDot: 0.94, spread: 0.022, mgRange: 80, missileCd: [2.2, 2.5], burst: [1.4, 1.4], pause: [0.25, 0.3], grace: 4, retreatAt: 0.45, dodge: 0.95, flank: 1, hunt: 0.8, ram: 1.3, infight: 0.35, boss: 2 },
+  easy: { name: 'EASY', desc: '6 rivals · forgiving aim · no boss', enemies: 6, dmg: 0.7, hp: 0.85, playerHp: 200, maxHunters: 2, playerBias: 10, sight: 90, aimCone: 0.16, aimDot: 0.975, spread: 0.08, mgRange: 50, missileCd: [9, 7], burst: [0.5, 0.6], pause: [1.0, 1.0], grace: 5, retreatAt: 0.3, dodge: 0.2, flank: 0.4, hunt: 0.2, ram: 0.7, infight: 0.8, boss: 0, spRate: 0.4 },
+  normal: { name: 'NORMAL', desc: '7 rivals · they flank & hunt · boss after 3 kills', enemies: 7, dmg: 1.1, hp: 1.0, playerHp: 160, maxHunters: 4, playerBias: 60, sight: 135, aimCone: 0.22, aimDot: 0.96, spread: 0.05, mgRange: 62, missileCd: [5, 5], burst: [0.8, 1.0], pause: [0.5, 0.8], grace: 3, retreatAt: 0.35, dodge: 0.5, flank: 1, hunt: 0.62, ram: 1.0, infight: 0.45, boss: 3, spRate: 0.55 },
+  hard: { name: 'HARD', desc: '8 rivals · sharp aim · dodge missiles · boss', enemies: 8, dmg: 1.35, hp: 1.2, playerHp: 160, maxHunters: 5, playerBias: 75, sight: 150, aimCone: 0.26, aimDot: 0.95, spread: 0.035, mgRange: 70, missileCd: [3.5, 3.5], burst: [1.0, 1.2], pause: [0.35, 0.5], grace: 2, retreatAt: 0.4, dodge: 0.75, flank: 1, hunt: 0.7, ram: 1.15, infight: 0.38, boss: 3, spRate: 0.8 },
+  twisted: { name: 'TWISTED', desc: '8 rivals · everyone wants you dead · early boss', enemies: 8, dmg: 1.8, hp: 1.4, playerHp: 140, maxHunters: 6, playerBias: 100, sight: 180, aimCone: 0.3, aimDot: 0.94, spread: 0.022, mgRange: 80, missileCd: [2.2, 2.5], burst: [1.4, 1.4], pause: [0.25, 0.3], grace: 4, retreatAt: 0.45, dodge: 0.95, flank: 1, hunt: 0.8, ram: 1.3, infight: 0.35, boss: 2, spRate: 1.0 },
 };
 const DORDER = ['easy', 'normal', 'hard', 'twisted'];
+// intro flyover keyframes: camera c, look-at l, zone banner
+const INTRO_SEG = 1.35;
+const INTRO = [
+  { c: [0, 190, -330], l: [0, 0, 0], zone: 'SCRAPYARD 9', sub: '560 M OF CITY · SIX ZONES' },
+  { c: [-120, 70, 20], l: [-160, 0, 160], zone: 'DOWNTOWN', sub: 'BLOCKS · ALLEYS · ROOFTOPS' },
+  { c: [60, 55, 120], l: [170, 0, 200], zone: 'SCRAPYARD', sub: 'CONTAINER MAZE' },
+  { c: [70, 40, -90], l: [170, 8, -150], zone: 'FREEWAY', sub: 'OVERPASS · GAP JUMP' },
+  { c: [-70, 38, -110], l: [-160, 6, -155], zone: 'PARKING GARAGE', sub: 'THREE LEVELS' },
+  { c: [-90, 22, 30], l: [-160, 2, 0], zone: 'TUNNEL', sub: '' },
+  { c: [-60, 40, 0], l: [-99, 0, 60], zone: 'HUNT OR BE HUNTED', sub: 'LAST CAR STANDING WINS' },
+  { c: [0, 0, 0], l: [0, 0, 0] },
+];
 
 const VignetteShader = {
   uniforms: { tDiffuse: { value: null }, amount: { value: 0.9 }, aberr: { value: 0.0 } },
@@ -93,6 +95,7 @@ class Game {
     this.glowTex = T.radial('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
 
     this.world = new World(scene);
+    for (const [x, y, z] of this.world.garageLights || []) { const l = new THREE.PointLight(0xfff0d8, 35, 38, 1.5); l.position.set(x, y, z); scene.add(l); this.accents.push(l); }
     this.fx = new FX(scene, this.world);
     this.weapons = new Weapons(this);
     this.pickups = new Pickups(this);
@@ -105,6 +108,7 @@ class Game {
     this.diffName = DIFFS[params.get('diff')] ? params.get('diff') : (localStorage.getItem('sy9diff') || 'normal');
     if (!DIFFS[this.diffName]) this.diffName = 'normal';
     this.diff = DIFFS[this.diffName]; this.huntersOnPlayer = 0; this.mapOpen = false;
+    this.driverId = driverById(params.get('driver') || localStorage.getItem('sy9driver') || 'reaper').id;
 
     let ft = 0;
     this.fx.addEmitter(dt => { ft -= dt; if (ft > 0) return; ft = 0.06 / Math.max(0.4, this.fx.q); const pp = this.player?.pos || this.camera.position; for (const p of this.world.fireSpots) if (Math.abs(p.x - pp.x) + Math.abs(p.z - pp.z) < 170) this.fx.fire(p, 0.8); });
@@ -148,6 +152,7 @@ class Game {
     sun.castShadow = true;
     sun.shadow.mapSize.set(this.tier.shadowSize, this.tier.shadowSize);
     const c = sun.shadow.camera; c.left = -60; c.right = 60; c.top = 60; c.bottom = -60; c.near = 10; c.far = 300;
+    c.layers.enableAll(); // sees the world's layer-1 shadow casters as well as cars/props
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04;
     s.add(sun); s.add(sun.target);
     const fill = new THREE.DirectionalLight(0x6a8cff, 0.6); fill.position.set(50, 40, -60); s.add(fill);
@@ -179,6 +184,7 @@ class Game {
     r.shadowMap.enabled = t.shadows; r.shadowMap.type = t.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (this.sun.shadow.mapSize.x !== t.shadowSize) { this.sun.shadow.mapSize.set(t.shadowSize, t.shadowSize); this.sun.shadow.map?.dispose(); this.sun.shadow.map = null; }
     for (const l of this.accents) l.visible = t.lights;
+    { const sc = this.sun.shadow.camera, e = t.lights ? 60 : 42; sc.left = sc.bottom = -e; sc.right = sc.top = e; sc.updateProjectionMatrix(); } // phones: shadows only close to the car
     if (shadowsChanged || !initial) this.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => (m.needsUpdate = true)); });
     const samples = t.msaa;
     for (const rt of [this.composer.renderTarget1, this.composer.renderTarget2]) if (rt.samples !== samples) { rt.samples = samples; rt.dispose(); }
@@ -205,6 +211,10 @@ class Game {
       ...debrisNames.map(n => get(`assets/models/kenney/${n}.glb`)),
     ]);
     this.policeTpl = police; this.truckTpl = truck; this.roadsterTpl = roadster;
+    this.carTpls = { roadster };
+    const kcars = [...new Set(DRIVERS.map(d => d.car).filter(c => c !== 'roadster'))];
+    const kt = await Promise.all(kcars.map(c => get(`assets/models/kenney/${c}.glb?v=4`)));
+    kcars.forEach((c, i) => (this.carTpls[c] = kt[i]));
     const parts = [];
     for (const d of debris) {
       if (!d) continue;
@@ -226,21 +236,48 @@ class Game {
     window.__ready = true;
   }
 
+  // stats for a driver: multipliers on a base car (player base for the human, police/truck base for AI)
+  driverStats(d, base, hpBase) {
+    const b = STATS[base];
+    return { hp: Math.round(hpBase * d.arm), max: b.max * d.spd, turboMax: b.turboMax * d.spd, accel: b.accel * Math.sqrt(d.spd), grip: b.grip * d.hnd, turn: b.turn * d.hnd, mass: b.mass * Math.pow(d.arm, 0.8), radius: d.arm > 1.2 ? 1.75 : 1.5 };
+  }
+  driverModel(d, enemy) {
+    const tpl = this.carTpls?.[d.car];
+    if (d.car === 'roadster' || !tpl) return buildPlayerModel(this.roadsterTpl, d.trim);
+    return buildDriverModel(tpl, d, d.arm > 1.2 ? 5.2 : 4.8, enemy);
+  }
+  makePlayer(ps) {
+    const D = this.diff, d = driverById(this.driverId);
+    if (this.player) { this.player.dispose(); this.cars = this.cars.filter(c => c !== this.player); }
+    this.player = new Car(this, { isPlayer: true, kind: 'player', name: d.name, color: d.color, driver: d, model: this.driverModel(d, false), x: ps.x, z: ps.z, heading: ps.heading || 0, mines: 2, stats: this.driverStats(d, 'player', D.playerHp) });
+    this.player.stuckT = 0;
+    this.cars.unshift(this.player);
+    document.querySelector('#bl .pname').innerHTML = `${d.name} <small>// ${d.special.name}</small>`;
+  }
   setupMatch() {
     for (const c of this.cars) c.dispose();
-    this.cars = [];
+    this.cars = []; this.player = null;
     this.fx.reset(); this.weapons.reset(); this.pickups.reset(); this.hud.reset(); this.props.reset();
     const D = this.diff = DIFFS[this.diffName];
     const ps = this.world.spawns.find(s => s.player);
-    this.player = new Car(this, { isPlayer: true, kind: 'player', name: 'REAPER', color: '#ff2a4a', model: buildPlayerModel(this.roadsterTpl), x: ps.x, z: ps.z, heading: 0, mines: 2, stats: { hp: D.playerHp } });
-    this.player.stuckT = 0;
-    this.cars.push(this.player);
-    const spots = this.world.spawns.filter(s => !s.player).sort(() => Math.random() - 0.5);
-    for (let i = 0; i < D.enemies; i++) this.spawnEnemy(ROSTER[i], spots[i % spots.length]);
+    this.makePlayer(ps);
+    // rival drivers (everyone you didn't pick) + generic goons; spawn them well away from you
+    const rivals = DRIVERS.filter(d => d.id !== this.driverId), goons = GOONS.slice().sort(() => Math.random() - 0.5);
+    const spots = this.world.spawns.filter(s => !s.player && Math.hypot(s.x - ps.x, s.z - ps.z) > 80).sort(() => Math.random() - 0.5);
+    for (let i = 0; i < D.enemies; i++) {
+      const spot = spots[i % spots.length];
+      if (i < rivals.length) this.spawnDriver(rivals[i], spot); else this.spawnEnemy(goons[(i - rivals.length) % goons.length], spot);
+    }
     this.bossSpawned = false; this.boss = null; this.bossTimer = null;
-    this.time = 0; this.kills = 0; this.camHeading = 0;
+    this.time = 0; this.kills = 0; this.camHeading = ps.heading || 0;
     this.camera.position.set(ps.x, 6, ps.z - 12);
     this.camLook.set(ps.x, 1, ps.z + 10);
+  }
+  spawnDriver(d, spot) {
+    const D = this.diff, heavy = d.arm > 1.2, st = this.driverStats(d, heavy ? 'truck' : 'police', STATS[heavy ? 'truck' : 'police'].hp * D.hp * 1.15);
+    const e = this.enemyStats(heavy ? 'truck' : 'police');
+    const c = new Car(this, { kind: heavy ? 'truck' : 'police', name: d.name, color: d.color, driver: d, model: this.driverModel(d, true), x: spot.x, z: spot.z, heading: Math.random() * 6.28, stats: { ...st, mgDmg: e.mgDmg, missileDmg: e.missileDmg, aimDot: e.aimDot, spread: e.spread }, mines: heavy ? 1 : 0 });
+    c.rival = true; this.cars.push(c); return c;
   }
   enemyStats(kind) {
     const D = this.diff, b = STATS[kind];
@@ -271,9 +308,55 @@ class Game {
   cycleDiff(dir) { const i = DORDER.indexOf(this.diffName); this.setDiff(DORDER[(i + dir + 4) % 4]); }
   toggleMap(force) { this.mapOpen = force ?? !this.mapOpen; $('bigmap').classList.toggle('hidden', !this.mapOpen); }
 
-  primary() { if (this.state === 'title') this.start(); else if (this.state === 'over') this.restart(); else if (this.paused) this.togglePause(false); }
-  start() {
+  primary() {
+    if (this.state === 'title') this.openSelect();
+    else if (this.state === 'select') this.confirmSelect();
+    else if (this.state === 'intro') this.endIntro();
+    else if (this.state === 'over') this.restart();
+    else if (this.paused) this.togglePause(false);
+  }
+  // ---- driver select ----
+  openSelect() {
     this.audio.init();
+    if (this.touch && !params.has('nofs')) { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); screen.orientation?.lock?.('landscape').catch(() => {}); }
+    $('title').classList.add('hidden'); $('select').classList.remove('hidden');
+    this.state = 'select'; this.selAngle = 0; this.showDriver();
+  }
+  showDriver() {
+    const d = driverById(this.driverId), i = DRIVERS.indexOf(d);
+    const ps = this.world.spawns.find(s => s.player);
+    this.makePlayer(ps);
+    for (const c of this.cars) if (!c.isPlayer) c.group.visible = false;
+    $('selName').textContent = d.name; $('selName').style.color = d.color;
+    $('selBio').textContent = d.bio;
+    $('selSpecial').innerHTML = `<b style="color:${d.color}">${d.special.name}</b> — ${d.special.desc}`;
+    $('selBars').innerHTML = ['speed', 'armor', 'handling'].map(k => `<div class="sbar"><span>${k.toUpperCase()}</span><i>${'<em></em>'.repeat(d.bars[k])}${'<u></u>'.repeat(5 - d.bars[k])}</i></div>`).join('');
+    $('selChips').innerHTML = DRIVERS.map((x, j) => `<button class="chip${j === i ? ' on' : ''}" data-id="${x.id}" style="--c:${x.color}">${x.name}</button>`).join('');
+    $('selChips').querySelectorAll('.chip').forEach(b => b.addEventListener('pointerup', e => { e.stopPropagation(); this.pickDriver(b.dataset.id); }));
+  }
+  pickDriver(id) { if (id === this.driverId) return; this.driverId = id; localStorage.setItem('sy9driver', id); this.showDriver(); this.audio.play('lock'); }
+  cycleDriver(dir) { const i = DRIVERS.findIndex(d => d.id === this.driverId); this.pickDriver(DRIVERS[(i + dir + DRIVERS.length) % DRIVERS.length].id); }
+  confirmSelect() {
+    $('select').classList.add('hidden');
+    this.setupMatch();
+    this.startIntro();
+  }
+  backToTitle() { if (this.state !== 'select') return; $('select').classList.add('hidden'); $('title').classList.remove('hidden'); this.state = 'title'; }
+  // ---- intro flyover: shows off the size of the city, tap / any key skips ----
+  startIntro() {
+    this.state = 'intro'; this.introT = 0; this.introZone = -1;
+    $('hud').classList.add('hidden'); $('introSkip').classList.remove('hidden');
+    if (params.has('nointro')) this.endIntro();
+  }
+  endIntro() {
+    if (this.state !== 'intro') return;
+    $('introSkip').classList.add('hidden'); $('zoneBanner').classList.remove('on');
+    const p = this.player; this.camHeading = p.heading;
+    this.start();
+    this.hud.big(driverById(this.driverId).name, '', 1100);
+  }
+  start() {
+    this.audio.init(); $('select').classList.add('hidden'); $('introSkip').classList.add('hidden');
     if (this.touch && !params.has('nofs')) { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); screen.orientation?.lock?.('landscape').catch(() => {}); }
     $('title').classList.add('hidden'); $('over').classList.add('hidden'); $('pause').classList.add('hidden');
     $('hud').classList.remove('hidden'); if (this.touchUI) { $('touch').classList.remove('hidden'); this.touchUI.home(); }
@@ -311,8 +394,14 @@ class Game {
   }
 
   setupUI() {
-    $('startBtn').onclick = () => this.start();
-    $('title').addEventListener('pointerup', e => { if (this.state === 'title' && this.touch && !e.target.closest('#diffSel')) this.start(); });
+    $('startBtn').onclick = () => this.openSelect();
+    $('title').addEventListener('pointerup', e => { if (this.state === 'title' && this.touch && !e.target.closest('#diffSel')) this.openSelect(); });
+    $('selGo').addEventListener('pointerup', e => { e.stopPropagation(); this.confirmSelect(); });
+    $('selPrev').addEventListener('pointerup', e => { e.stopPropagation(); this.cycleDriver(-1); });
+    $('selNext').addEventListener('pointerup', e => { e.stopPropagation(); this.cycleDriver(1); });
+    $('selBack').addEventListener('pointerup', e => { e.stopPropagation(); this.backToTitle(); });
+    // tap anywhere (not on a button) during the flyover skips it
+    addEventListener('pointerdown', e => { if (this.state === 'intro') { e.preventDefault(); this.endIntro(); } });
     document.querySelectorAll('.dbtn').forEach(b => b.addEventListener('pointerup', e => { e.stopPropagation(); this.setDiff(b.dataset.d); }));
     this.setDiff(this.diffName);
     $('minimap').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); this.toggleMap(); });
@@ -362,9 +451,27 @@ class Game {
 
   updateCamera(dt) {
     const p = this.player, cam = this.camera;
-    if (this.state === 'title') {
-      const a = this.clockT * 0.12;
-      cam.position.set(Math.sin(a) * 70, 26, Math.cos(a) * 70); cam.lookAt(0, 4, 0); return;
+    if (this.state === 'title') { // slow high orbit over the whole city
+      const a = this.clockT * 0.05;
+      cam.position.set(Math.sin(a) * 230, 115, Math.cos(a) * 230); cam.lookAt(0, 0, 0); return;
+    }
+    if (this.state === 'select') { // showroom orbit around your car
+      this.selAngle = (this.selAngle || 0) + dt * 0.45;
+      const a = this.selAngle + p.heading + 0.6;
+      cam.position.set(p.pos.x + Math.sin(a) * 7.5, p.pos.y + 2.4, p.pos.z + Math.cos(a) * 7.5);
+      cam.lookAt(p.pos.x, p.pos.y + 0.9, p.pos.z); return;
+    }
+    if (this.state === 'intro') {
+      const P = INTRO, T = this.introT, n = P.length - 1;
+      const k = Math.min(n - 1e-4, T / INTRO_SEG), i = Math.floor(k), f = k - i, e = f * f * (3 - 2 * f);
+      // last leg lands behind the player car
+      const pl = p.pos, ph = p.heading, end = { c: [pl.x - Math.sin(ph) * 9, pl.y + 3.6, pl.z - Math.cos(ph) * 9], l: [pl.x + Math.sin(ph) * 5, pl.y + 1.4, pl.z + Math.cos(ph) * 5] };
+      const A = P[i], B = i + 1 === n ? end : P[i + 1];
+      cam.position.set(A.c[0] + (B.c[0] - A.c[0]) * e, A.c[1] + (B.c[1] - A.c[1]) * e, A.c[2] + (B.c[2] - A.c[2]) * e);
+      this.camLook.set(A.l[0] + (B.l[0] - A.l[0]) * e, A.l[1] + (B.l[1] - A.l[1]) * e, A.l[2] + (B.l[2] - A.l[2]) * e);
+      cam.lookAt(this.camLook);
+      if (i !== this.introZone) { this.introZone = i; const zn = A.zone; const zb = $('zoneBanner'); if (zn) { zb.innerHTML = `<span>${zn}</span><small>${A.sub || ''}</small>`; zb.classList.remove('on'); void zb.offsetWidth; zb.classList.add('on'); } }
+      return;
     }
     // camera follows a smoothed heading so tumbles don't whip it around
     const dh = Math.atan2(Math.sin(p.heading - this.camHeading), Math.cos(p.heading - this.camHeading));
@@ -399,6 +506,7 @@ class Game {
   }
 
   step(dt) {
+    if (this.state === 'intro') { this.introT += dt; if (this.introT >= INTRO_SEG * (INTRO.length - 1)) this.endIntro(); }
     if (this.state === 'countdown') {
       this.countdown -= dt;
       const n = Math.ceil(this.countdown);
@@ -440,6 +548,7 @@ class Game {
           const base = (sp - 8) * 1.0;
           const aAgg = Math.max(0, av) + 1, bAgg = Math.max(0, bv) + 1;
           const p = this._v.set(a.pos.x + nx * a.radius, a.pos.y + 0.8, a.pos.z + nz * a.radius);
+          if (a.ritesT > 0 || b.ritesT > 0) for (const [x, y] of [[a, b], [b, a]]) if (x.ritesT > 0) { y.damage(30 + sp * 1.5, x, p, 0.3); y.burning = Math.max(y.burning, 3); y.burnBy = x; y.launch(5 / Math.sqrt(y.stats.mass), 3, this._v2.set(nz, 0, -nx)); }
           b.damage(base * (aAgg / (aAgg + bAgg)) * 1.3 * ma * (b.isPlayer ? this.diff.ram : 1), a, p, 0.2);
           a.damage(base * (bAgg / (aAgg + bAgg)) * 1.3 * mb * (a.isPlayer ? this.diff.ram : 1), b, p, 0.2);
           this.fx.sparks(p, 20); this.audio.play('crash', this.volAt(p));
@@ -454,6 +563,18 @@ class Game {
     }
   }
 
+  // cheaper distant cars: no shadow casting past 60 m, no trim/guns past 110 m, hidden past the draw distance
+  lodCars() {
+    const cp = this.camera.position, far = (this.world.drawDist || 400) * 0.85;
+    for (const c of this.cars) {
+      const d = c.pos.distanceTo(cp), lv = d > far ? 3 : d > 110 ? 2 : d > 60 ? 1 : 0;
+      if (c.lod === lv) continue; c.lod = lv;
+      c._meshes ||= (() => { const a = []; c.group.traverse(o => { if (o.isMesh) a.push(o); }); return a; })();
+      for (const m of c._meshes) m.castShadow = lv === 0;
+      for (const m of c.model.detail || []) m.visible = lv < 2 && (c.alive || !m.material.isMeshBasicMaterial);
+      c.group.visible = lv < 3;
+    }
+  }
   adapt(dt) {
     if (!this.autoQ || (this.state !== 'play' && this.state !== 'countdown') || this.paused) return;
     if (this.adaptHold > 0) { this.adaptHold -= dt; return; }
@@ -481,7 +602,7 @@ class Game {
       this.fx.update(dt);
       this.pickups.update(dt, this.clockT);
       this.world.update(this.clockT);
-      if ((this.cullN = (this.cullN || 0) + 1) % 6 === 0) this.world.cull(this.camera.position);
+      if ((this.cullN = (this.cullN || 0) + 1) % 6 === 0) { this.world.cull(this.camera.position); this.lodCars(); }
       if (this.player) {
         this.updateCamera(dt);
         const p = this.player.pos;
@@ -489,7 +610,7 @@ class Game {
         this.sun.target.position.set(Math.round(p.x / 4) * 4, 0, Math.round(p.z / 4) * 4);
         this.audio.engine(Math.min(1, Math.abs(this.player.vfCached || 0) / 45), Math.max(0, this.player.input.throttle), this.state === 'play' || this.state === 'countdown');
         this.audio.tick();
-        if (this.state !== 'title') { this.hud.update(dt); this.touchUI?.update(); }
+        if (this.state !== 'title' && this.state !== 'select' && this.state !== 'intro') { this.hud.update(dt); this.touchUI?.update(); }
       }
     } else if (this.state !== 'loading') this.input.poll();
     this.sky.position.copy(this.camera.position);

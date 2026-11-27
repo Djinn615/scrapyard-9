@@ -72,12 +72,12 @@ export class TouchControls {
   update() {
     const p = this.game.player; if (!p) return;
     document.getElementById('tbMissileN').textContent = p.missiles;
-    const sp = p.special === 'flame' ? `${Math.ceil(p.fuel)}%` : p.special === 'super' ? p.supers : p.mines;
+    const sp = p.special === 'drv' ? (p.spCharge >= 1 ? '✓' : Math.floor(p.spCharge * 100) + '%') : p.special === 'flame' ? `${Math.ceil(p.fuel)}%` : p.special === 'super' ? p.supers : p.mines;
     document.getElementById('tbSpecialN').textContent = sp;
     document.getElementById('tbSpecial').dataset.kind = p.special;
-    document.getElementById('tbSpecial').classList.toggle('empty', !p.hasSpecial(p.special));
+    document.getElementById('tbSpecial').classList.toggle('empty', p.special === 'drv' ? p.spCharge < 1 : !p.hasSpecial(p.special));
     document.getElementById('tbMissile').classList.toggle('empty', p.missiles <= 0);
-    document.getElementById('tbSwap').classList.toggle('hidden', ((p.mines > 0) + (p.fuel > 0) + (p.supers > 0)) < 2);
+    document.getElementById('tbSwap').classList.toggle('hidden', ((p.mines > 0) + (p.fuel > 0) + (p.supers > 0) + !!p.drv) < 2);
     document.getElementById('tbFlip').classList.toggle('hidden', !(p.alive && (p.mode === 'tumble' || (p.mode === 'drive' && p.stuckT > 1.5))));
     document.getElementById('tbTurboFill').style.height = (p.turbo * 100) + '%';
   }

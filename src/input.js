@@ -19,11 +19,17 @@ export class Input {
       if (e.code === 'Enter') g.primary();
       if (e.code === 'KeyR') { if (g.state === 'over' || g.paused) g.restart(); else g.resetPlayer(); }
       if (e.code === 'KeyF') g.resetPlayer();
-      if (e.code === 'KeyP' || e.code === 'Escape') g.togglePause();
+      if ((e.code === 'KeyP' || e.code === 'Escape') && g.state !== 'select') g.togglePause();
       if (e.code === 'KeyM') g.audio.setMuted(!g.audio.muted);
       if (e.code === 'Tab') g.player?.cycleSpecial();
       if (e.code === 'KeyN') g.toggleMap();
       if (g.state === 'title' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) g.cycleDiff(e.code === 'ArrowLeft' ? -1 : 1);
+      if (g.state === 'select') {
+        if (e.code === 'ArrowLeft' || e.code === 'KeyA') g.cycleDriver(-1);
+        if (e.code === 'ArrowRight' || e.code === 'KeyD') g.cycleDriver(1);
+        if (e.code === 'Space') g.confirmSelect();
+        if (e.code === 'Escape' || e.code === 'Backspace') g.backToTitle();
+      } else if (g.state === 'intro' && e.code !== 'Enter') g.endIntro();
     });
     addEventListener('keyup', e => { this.keys[e.code] = false; });
     addEventListener('blur', () => { this.keys = {}; this.mouse.l = this.mouse.r = false; if (this.game.state === 'play') this.game.togglePause(true); });
@@ -56,7 +62,14 @@ export class Input {
       if (sx) steer = sx;
       mg ||= B(0); missile ||= B(2); special ||= B(3); hb ||= B(1); turbo ||= B(4); look ||= B(10) || B(11);
       if (edge(9)) { if (g.state === 'play' || g.state === 'countdown') g.togglePause(); else g.primary(); }
-      if (edge(0) && (g.state === 'title' || g.state === 'over' || g.paused)) g.primary();
+      if (edge(0) && (g.state === 'title' || g.state === 'select' || g.state === 'intro' || g.state === 'over' || g.paused)) g.primary();
+      if (g.state === 'select') {
+        const sx0 = p.axes[0] || 0;
+        if (edge(14) || (sx0 < -0.6 && !this.padStickL)) g.cycleDriver(-1);
+        if (edge(15) || (sx0 > 0.6 && !this.padStickR)) g.cycleDriver(1);
+        this.padStickL = sx0 < -0.6; this.padStickR = sx0 > 0.6;
+        if (edge(1)) g.backToTitle();
+      }
       if (edge(8)) { if (g.state === 'over' || g.paused) g.restart(); else g.resetPlayer(); }
       if (edge(5) || edge(13)) g.player?.cycleSpecial();
       if (edge(12)) g.toggleMap();

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as T from './textures.js';
+import * as T from './textures.js?v=4';
 
 const BULLET_SPEED = 170;
 
@@ -42,13 +42,14 @@ export class Weapons {
     this.mineTpl = mt; this.mines = []; this.minePool = [];
   }
 
-  mine(p, owner) {
+  mine(p, owner, seek = false) {
     const g = this.game;
     if (this.mines.length >= 24) this.detonate(this.mines[0], null);
     const mesh = this.minePool.pop() || this.mineTpl.clone();
     const y = g.world.floorAt(p.x, p.z, p.y + 0.5);
     mesh.position.set(p.x, y, p.z); mesh.visible = true; g.scene.add(mesh);
-    this.mines.push({ p: new THREE.Vector3(p.x, y, p.z), owner, age: 0, armed: false, mesh, light: mesh.getObjectByName('light') });
+    const light = mesh.getObjectByName('light'); light.material = light.material.clone(); light.material.color.set(seek ? new THREE.Color(4, 0.4, 6) : new THREE.Color(6, 0.3, 0.2));
+    this.mines.push({ p: new THREE.Vector3(p.x, y, p.z), owner, age: 0, armed: false, mesh, light, seek });
     g.audio.play('mine', owner.isPlayer ? 0.8 : g.volAt(p));
   }
   detonate(m, victim) {
@@ -97,6 +98,21 @@ export class Weapons {
     }
   }
 
+  // REAPER's SCYTHE: blade ring around the car
+  scythe(car) {
+    const g = this.game, c0 = car.center(this._a).clone(), R = 10;
+    for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; g.fx.add.spawn(c0.x, c0.y, c0.z, Math.sin(a) * 26, 1, Math.cos(a) * 26, 0.35, 0.6, 1.6, [5, 4.6, 4.2, 1], [1.5, 0.2, 0.2, 0], 2, 0); }
+    g.fx.sparks(c0, 30); g.fx.flash(c0, 3, 0xffe0e0, 0.25); g.audio.play('crash', car.isPlayer ? 1 : g.volAt(c0)); g.audio.play('turbo', car.isPlayer ? 0.6 : g.volAt(c0) * 0.5);
+    g.props?.blastProps(c0, R * 0.7, car);
+    for (const c of g.cars) {
+      if (c === car || !c.alive) continue;
+      const cc = c.center(this._c), d = cc.distanceTo(c0); if (d > R) continue;
+      const k = 1 - d / R * 0.6;
+      c.damage(48 * k, car, cc, 0.3);
+      const push = this._d.copy(cc).sub(c0); push.y = 0; if (push.lengthSq() < 1e-4) push.set(1, 0, 0); push.normalize();
+      c.vel.addScaledVector(push, 14 * k / c.stats.mass); c.launch(7 * k / Math.sqrt(c.stats.mass), 5 * k / c.stats.mass, this._b.set(push.z, 0, -push.x));
+    }
+  }
   bullet(p, dir, owner, dmg) {
     if (this.bullets.length >= this.cap) this.bullets.shift();
     const v = dir.clone().multiplyScalar(BULLET_SPEED);
@@ -104,6 +120,17 @@ export class Weapons {
     this.bullets.push({ p: p.clone(), v, life: 0.9, owner, dmg, age: 0 });
   }
 
+  mortar(p, owner, target) {
+    const mesh = this.missileTpl.clone(); mesh.scale.setScalar(1.8);
+    mesh.children[0].material = mesh.children[0].material.clone(); mesh.children[0].material.color.set(0xe9e2cc);
+    mesh.visible = true; this.game.scene.add(mesh);
+    const f = owner.forward(this._a);
+    let tx, tz; if (target) { const d0 = Math.hypot(target.pos.x - p.x, target.pos.z - p.z), T0 = 1.4 + d0 / 60; tx = target.pos.x + target.vel.x * T0 * 0.8; tz = target.pos.z + target.vel.z * T0 * 0.8; } else { tx = p.x + f.x * 45; tz = p.z + f.z * 45; }
+    const dx = tx - p.x, dz = tz - p.z, d = Math.max(8, Math.min(110, Math.hypot(dx, dz))), T = 1.4 + d / 60, G = 22;
+    const v = new THREE.Vector3(dx / Math.hypot(dx, dz || 1e-3) * d / T, G * T / 2, dz / Math.hypot(dx, dz || 1e-3) * d / T);
+    const m = { p: p.clone(), v, dir: v.clone().normalize(), speed: 0, life: T + 3, owner, target, dmg: 70, mesh, age: 0, sup: false, lob: true, G, R: 11 };
+    this.missiles.push(m);
+  }
   missile(p, dir, owner, target, dmg, sup = false) {
     let mesh = sup ? null : this.pool.pop();
     if (!mesh) mesh = this.missileTpl.clone();
@@ -176,6 +203,12 @@ export class Weapons {
       m.light.material.opacity = m.armed ? (Math.floor(m.age * 4) % 2 ? 1 : 0.2) : 0.4;
       if (m.age > 45) { this.detonate(m, null); continue; }
       if (!m.armed) continue;
+      if (m.seek && m.age < 14) { // spider mine: crawl towards the nearest enemy car
+        let tc = null, bd = 32;
+        for (const c of cars) { if (!c.alive || c === m.owner || c.ghostT > 0) continue; const d = Math.hypot(c.pos.x - m.p.x, c.pos.z - m.p.z); if (d < bd && Math.abs(c.pos.y - m.p.y) < 3) { bd = d; tc = c; } }
+        if (tc) { const sp = 8 * dt / bd, nx = m.p.x + (tc.pos.x - m.p.x) * sp, nz = m.p.z + (tc.pos.z - m.p.z) * sp;
+          if (W.heightAt(nx, nz, m.p.y) < m.p.y + 0.6) { m.p.x = nx; m.p.z = nz; m.p.y = W.floorAt(nx, nz, m.p.y + 0.5); m.mesh.position.copy(m.p); m.mesh.rotation.y += dt * 9; } }
+      }
       for (const c of cars) {
         if (!c.alive || (c === m.owner && m.age < 2.5)) continue;
         if (Math.hypot(c.pos.x - m.p.x, c.pos.z - m.p.z) < c.radius + 0.9 && Math.abs(c.pos.y - m.p.y) < 2) { this.detonate(m, c); break; }
@@ -184,7 +217,18 @@ export class Weapons {
     for (let i = this.missiles.length - 1; i >= 0; i--) {
       const m = this.missiles[i];
       m.life -= dt; m.age += dt;
-      if (m.target && !m.target.alive) m.target = null;
+      if (m.target && (!m.target.alive || m.target.ghostT > 0)) m.target = null;
+      if (m.lob) { // ballistic shell: gravity, slight steering towards the target, ignores walls on the way up
+        m.v.y -= m.G * dt;
+        if (m.target && m.v.y < 0) { // gentle terminal guidance on the way down
+          const tl = Math.max(0.3, (m.p.y - m.target.pos.y) / Math.max(4, -m.v.y)), wx = (m.target.pos.x - m.p.x) / tl, wz = (m.target.pos.z - m.p.z) / tl;
+          m.v.x += (wx - m.v.x) * Math.min(1, dt * 2.5); m.v.z += (wz - m.v.z) * Math.min(1, dt * 2.5); }
+        m.p.addScaledVector(m.v, dt); m.dir.copy(m.v).normalize();
+        m.mesh.position.copy(m.p); m.mesh.lookAt(this._b.copy(m.p).add(m.dir)); g.fx.trail(this._b.copy(m.p).addScaledVector(m.dir, -1.2), m.dir);
+        let hit = null; for (const c of cars) { if (c !== m.owner && c.alive && c.center(this._c).distanceTo(m.p) < c.radius + 1) { hit = c; break; } }
+        if (hit || (m.v.y < 0 && (W.solidAt(m.p.x, m.p.y, m.p.z) || m.p.y < W.floorAt(m.p.x, m.p.z, m.p.y + 1) + 0.3)) || m.life <= 0) { this.explode(m, hit); this.missiles.splice(i, 1); }
+        continue;
+      }
       if (!m.target && m.age > 0.15) m.target = this.findTarget(m.p, m.dir, m.owner, 0.85, 90);
       if (m.target) {
         const want = m.target.center(this._c).addScaledVector(m.target.vel, 0.12).sub(m.p).normalize();
@@ -212,7 +256,7 @@ export class Weapons {
   findTarget(p, dir, owner, minDot, range) {
     let best = null, bs = -Infinity;
     for (const c of this.game.cars) {
-      if (c === owner || !c.alive) continue;
+      if (c === owner || !c.alive || c.ghostT > 0) continue;
       const d = this._d.copy(c.pos).sub(p); d.y = 0;
       const dist = d.length(); if (dist > range || dist < 2) continue;
       d.divideScalar(dist);
@@ -227,22 +271,23 @@ export class Weapons {
   explode(m, hitCar) {
     const g = this.game;
     m.mesh.visible = false; g.scene.remove(m.mesh); if (!m.sup) this.pool.push(m.mesh);
-    if (m.sup) { g.fx.explosion(m.p, 2.0, g.camera.position); g.fx.explosion(this._a.copy(m.p).add(this._b.set(2, 1.5, -2)), 1.2, g.camera.position); g.audio.play('boom', Math.min(1, g.volAt(m.p) * 2)); }
+    if (m.lob) { g.fx.explosion(m.p, 1.6, g.camera.position); g.audio.play('boom', Math.min(1, g.volAt(m.p) * 1.6)); }
+    else if (m.sup) { g.fx.explosion(m.p, 2.0, g.camera.position); g.fx.explosion(this._a.copy(m.p).add(this._b.set(2, 1.5, -2)), 1.2, g.camera.position); g.audio.play('boom', Math.min(1, g.volAt(m.p) * 2)); }
     else if (hitCar) g.fx.explosion(m.p, 0.75, g.camera.position); else g.fx.smallBoom(m.p);
     if (!m.sup) g.audio.play(hitCar ? 'boom' : 'smallboom', g.volAt(m.p) * (hitCar ? 0.7 : 1));
-    g.props?.blastProps(m.p, m.sup ? 14 : 4.5, m.owner);
-    const R = m.sup ? 16 : 7;
+    g.props?.blastProps(m.p, m.R ? m.R * 0.8 : m.sup ? 14 : 4.5, m.owner);
+    const R = m.R || (m.sup ? 16 : 7);
     for (const c of g.cars) {
       const cc = c.center(this._c);
       const d = cc.distanceTo(m.p);
       if (d > R && c !== hitCar) continue;
       const k = c === hitCar ? 1 : Math.max(0, 1 - d / R);
-      let dmg = c === hitCar ? m.dmg : m.dmg * (m.sup ? 0.7 : 0.55) * k;
+      let dmg = c === hitCar ? m.dmg : m.dmg * (m.sup || m.lob ? 0.7 : 0.55) * k;
       if (c === m.owner) dmg *= 0.3;
       if (c.alive) c.damage(dmg, m.owner, m.p, c === hitCar ? 0.28 : 0.12 * k);
       const push = this._d.copy(cc).sub(m.p); push.y = 0;
       if (push.lengthSq() < 1e-4) push.copy(m.dir); push.y = 0; push.normalize();
-      const sm = m.sup ? 2 : 1;
+      const sm = m.sup ? 2 : m.lob ? 1.5 : 1;
       const f = (c === hitCar ? 8 : 6 * k) * sm / c.stats.mass;
       c.vel.addScaledVector(push, f);
       c.launch((c === hitCar ? 6 : 4 * k) * sm / c.stats.mass, (c === hitCar ? 3.2 : 2 * k) * sm / c.stats.mass, this._b.set(push.z, 0, -push.x));
@@ -276,27 +321,40 @@ export class Pickups {
         ring: new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[k]).multiplyScalar(2.5), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
       };
     }
-    for (const s of game.world.pickupSpots) {
+    // beams + rings for every pickup are two instanced draws in total (phone draw-call budget)
+    const N = game.world.pickupSpots.length;
+    const inst = (geo, opacity) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), N); m.frustumCulled = false; game.scene.add(m); return m; };
+    this.beams = inst(beamG, 0.11); this.rings = inst(ringG, 0.9);
+    this._m4 = new THREE.Matrix4(); this._s3 = new THREE.Vector3(); this._p3 = new THREE.Vector3(); this._q4 = new THREE.Quaternion();
+    game.world.pickupSpots.forEach((s, i) => {
       const grp = new THREE.Group(); grp.position.set(s.x, s.y, s.z);
-      const crate = new THREE.Mesh(crateG, mats[s.type].crate); crate.castShadow = true; crate.position.y = 1.4;
-      const beam = new THREE.Mesh(beamG, mats[s.type].beam);
-      const ring = new THREE.Mesh(ringG, mats[s.type].ring); ring.position.y = 0.06;
-      grp.add(crate, beam, ring); game.scene.add(grp);
-      this.items.push({ ...s, grp, crate, ring, active: true, timer: 0, phase: Math.random() * 6 });
-    }
+      const crate = new THREE.Mesh(crateG, mats[s.type].crate); crate.castShadow = false; crate.position.y = 1.4;
+      grp.add(crate); game.scene.add(grp);
+      const c = new THREE.Color(cols[s.type]);
+      this.beams.setColorAt(i, c.clone().multiplyScalar(1.6)); this.rings.setColorAt(i, c.clone().multiplyScalar(2.5));
+      this.items.push({ ...s, grp, crate, active: true, timer: 0, phase: Math.random() * 6, idx: i });
+    });
+    this.beams.instanceColor.needsUpdate = this.rings.instanceColor.needsUpdate = true;
+  }
+  setInst(it, scale, near) {
+    const p = this._p3.set(it.x, it.y, it.z);
+    this.beams.setMatrixAt(it.idx, this._m4.compose(p, this._q4, this._s3.setScalar(scale)));
+    p.y += 0.06; this.rings.setMatrixAt(it.idx, this._m4.compose(p, this._q4, this._s3.setScalar(near ? scale : 0)));
   }
   update(dt, t) {
     const g = this.game;
+    this.beams.instanceMatrix.needsUpdate = this.rings.instanceMatrix.needsUpdate = true;
     for (const it of this.items) {
       if (!it.active) {
-        it.timer -= dt;
+        it.timer -= dt; this.setInst(it, 0, false);
         if (it.timer <= 0) { it.active = true; it.grp.visible = true; it.grp.scale.setScalar(0.01); }
         continue;
       }
       if (it.grp.scale.x < 1) it.grp.scale.setScalar(Math.min(1, it.grp.scale.x + dt * 3));
       // distance LOD: the beam shows from far away, crate + ring only up close (saves draw calls on phones)
       const cp = g.camera.position, d2 = (cp.x - it.x) ** 2 + (cp.z - it.z) ** 2, far = g.world.drawDist || 400;
-      it.grp.visible = d2 < far * far * 0.6; it.crate.visible = it.ring.visible = d2 < 140 * 140;
+      const near = d2 < 120 * 120; it.grp.visible = near;
+      this.setInst(it, d2 < far * far * 0.6 ? it.grp.scale.x : 0, near);
       it.crate.rotation.y = t * 1.5 + it.phase; it.crate.position.y = 1.4 + Math.sin(t * 2.5 + it.phase) * 0.2;
       if (g.state !== 'play') continue;
       for (const c of g.cars) {

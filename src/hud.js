@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HALF, ZONES } from './world.js';
+import { HALF, ZONES } from './world.js?v=4';
 
 const $ = id => document.getElementById(id);
 
@@ -52,9 +52,9 @@ export class HUD {
     const pips = Math.min(14, p.missiles);
     if (this._pips !== pips) { this._pips = pips; this.el.msPips.innerHTML = '<i></i>'.repeat(pips); }
     const sk = p.special;
-    this.el.spName.textContent = sk === 'flame' ? 'FLAMETHROWER' : sk === 'super' ? 'SKYFALL' : 'DROP MINES';
-    this.el.spCount.textContent = sk === 'flame' ? Math.ceil(p.fuel) + '%' : sk === 'super' ? p.supers : p.mines;
-    this.el.spCount.classList.toggle('low', !p.hasSpecial(sk));
+    this.el.spName.textContent = sk === 'drv' ? p.drv.special.name : sk === 'flame' ? 'FLAMETHROWER' : sk === 'super' ? 'SKYFALL' : 'DROP MINES';
+    this.el.spCount.textContent = sk === 'drv' ? (p.spCharge >= 1 ? 'READY' : Math.floor(p.spCharge * 100) + '%') : sk === 'flame' ? Math.ceil(p.fuel) + '%' : sk === 'super' ? p.supers : p.mines;
+    this.el.spCount.classList.toggle('low', sk === 'drv' ? p.spCharge < 1 : !p.hasSpecial(sk));
     const z = g.world.zoneAt(p.pos.x, p.pos.z), zn = z ? z.name : 'STREETS';
     if (zn !== this._zn) { this._zn = zn; this.el.zone.textContent = zn; this.el.zone.style.color = z ? z.col : '#cfd8e0'; if (this._znInit) this.toast(zn, z ? z.col : '#cfd8e0'); this._znInit = true; }
     if (g.mapOpen) this.drawBigMap();

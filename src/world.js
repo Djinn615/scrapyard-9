@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js';
+import * as T from './textures.js?v=4';
 
 // v3 map: 560 x 560 m city with five zones joined by boulevards (v2 was a 190 x 190 m arena).
 export const HALF = 280;                 // inner face of the boundary wall
@@ -27,6 +27,9 @@ export class World {
     this.r = T.rng(909);
     this.build();
     this.buildNav();
+    // elevated route goals for roaming AI (freeway decks, garage levels, rooftops, warehouse & tunnel roofs)
+    this.routeSpots = [[120, 8, -150], [215, 8, -150], [160, 8, -200], [-130, 6, -140], [-185, 12, -150], [-72, 9, 127], [-72, 8, 182], [228, 12, 232], [-155, 8, 0], [90, 5.2, 181]]
+      .map(([x, y, z]) => ({ x, y, z })).filter(p => this.navNode(p.x, p.z, p.y) >= 0 && Math.abs(this.navPos(this.navNode(p.x, p.z, p.y)).y - p.y) < 2.5);
   }
 
   // ------------------------------------------------------------------ queries
@@ -136,7 +139,8 @@ export class World {
   // ------------------------------------------------------------------ geometry batching
   addGeo(g, mat, shadow = true) {
     const geo = g.index ? g.toNonIndexed() : g;
-    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    const keep = mat === 'cend' ? ['position', 'normal', 'uv', 'color'] : ['position', 'normal', 'uv'];
+    for (const k of Object.keys(geo.attributes)) if (!keep.includes(k)) geo.deleteAttribute(k);
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
     geo.clearGroups();
     geo.computeBoundingBox();
@@ -197,13 +201,28 @@ export class World {
   prop(type, x, z, y = Infinity, rot = 0) { this.propSpots.push({ type, x, z, ylevel: y, rot }); }
 
   finalize() {
+    // shadow casting uses separate position-only meshes in 60 m cells on layer 1 (only the sun's shadow camera sees them):
+    // a handful of shadow draws instead of one per material per chunk
+    const SC = 60, cast = new Map();
     for (const b of this.batches.values()) {
+      if (b.shadow) for (const x of b.geos) {
+        const bb = x.boundingBox, k = Math.floor((bb.min.x + bb.max.x) / 2 / SC) + ',' + Math.floor((bb.min.z + bb.max.z) / 2 / SC);
+        const pg = new THREE.BufferGeometry(); pg.setAttribute('position', x.attributes.position.clone());
+        (cast.get(k) || cast.set(k, []).get(k)).push(pg);
+      }
       const g = mergeGeometries(b.geos, false);
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, this.mat[b.mat]);
-      m.castShadow = b.shadow; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
+      m.castShadow = false; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
       this.scene.add(m); this.chunks.push(m);
       for (const x of b.geos) x.dispose();
+    }
+    const cmat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, side: THREE.DoubleSide });
+    this.casters = [];
+    for (const list of cast.values()) {
+      const g = mergeGeometries(list, false); g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, cmat); m.castShadow = true; m.receiveShadow = false; m.layers.set(1); m.matrixAutoUpdate = false; m.updateMatrix();
+      this.scene.add(m); this.casters.push(m); for (const x of list) x.dispose();
     }
     this.batches.clear();
   }
@@ -242,6 +261,11 @@ export class World {
       neonOrange: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 1.2, 0.2) }),
       neonPurple: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.5, 3.4) }),
       lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.6, 3) }),
+      // garage interior: slightly self-lit surfaces fake the bounce light from the ceiling strips
+      oil: new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 0.08, metalness: 0.6, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2 }),
+      gFloor: new THREE.MeshStandardMaterial({ map: deckT, color: 0xa8a49a, roughness: 0.75, emissive: 0x222018, polygonOffset: true, polygonOffsetFactor: -1 }),
+      gCeil: new THREE.MeshStandardMaterial({ color: 0x6a6a70, roughness: 0.9, emissive: 0x24242a, side: THREE.DoubleSide }),
+      gLamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.45, 1.3) }),
     };
     this.cmats = {};
 
@@ -337,7 +361,7 @@ export class World {
     this.pick(34, 34, 'ammo'); this.pick(-34, 34, 'mine'); this.pick(34, -34, 'flame'); this.pick(-34, -34, 'turbo');
     for (const [x, z] of [[18, 40], [-18, 40], [40, -18], [-40, 18], [20, -40], [-20, -40]]) this.prop('crate', x, z);
     for (const [x, z] of [[40, 40], [-40, -40], [40, -40], [-40, 40]]) this.prop('barrel', x, z);
-    this.spawns.push({ x: 0, z: -56, heading: 0, player: true });
+    this.spawns.push({ x: 0, z: -56, heading: 0 }, { x: -99.5, z: 58, heading: 0, player: true });
   }
 
   building(x, z, w, d, h) {
@@ -466,6 +490,32 @@ export class World {
       this.block(x, z, 1.1, 1.1, 1.3, 'rust'); this.fireSpots.push(new THREE.Vector3(x, 1.4, z));
     }
     for (let k = 0; k < 22; k++) { const x = 55 + r() * 210, z = 55 + r() * 210; if (this.heightAt(x, z) < 0.1) this.prop(r() < 0.45 ? 'barrel' : 'crate', x, z); }
+    // ---- street-level clutter (v4): crushed-car stacks, tyre piles, scrap heaps, fences, oil slicks
+    const crushCols = ['rust', 'metal', 'yellow', 'rust'];
+    const free = (x, z, rad) => this.heightAt(x, z) < 0.1 && this.heightAt(x + rad, z) < 0.1 && this.heightAt(x - rad, z) < 0.1 && this.heightAt(x, z + rad) < 0.1 && this.heightAt(x, z - rad) < 0.1;
+    for (let k = 0, n = 0; k < 60 && n < 16; k++) {
+      const x = 58 + r() * 205, z = 58 + r() * 205;
+      if ((z > 168 && z < 195) || !free(x, z, 3.2)) continue;
+      n++; const rot = r() * 3, h = 2 + Math.floor(r() * 3);
+      this.addSolid(x, z, 2.6, 2.0, h * 1.05, rot);
+      for (let j = 0; j < h; j++) this.box(x + (r() - 0.5) * 0.25, 0.52 + j * 1.05, z + (r() - 0.5) * 0.25, 2.5, 1.0, 1.9, crushCols[(j + n) % 4], rot + (r() - 0.5) * 0.15, 2);
+    }
+    const tyre = new THREE.CylinderGeometry(0.55, 0.55, 0.34, 12, 1, false);
+    for (let k = 0, n = 0; k < 50 && n < 14; k++) {
+      const x = 58 + r() * 205, z = 58 + r() * 205;
+      if ((z > 168 && z < 195) || !free(x, z, 1.4)) continue;
+      n++; const h = 2 + Math.floor(r() * 4);
+      this.addSolid(x, z, 1.2, 1.2, h * 0.34, 0);
+      for (let j = 0; j < h; j++) { const g = tyre.clone(); g.translate(x + (r() - 0.5) * 0.12, 0.17 + j * 0.34, z + (r() - 0.5) * 0.12); this.addGeo(g, 'dark'); }
+    }
+    for (let k = 0, n = 0; k < 40 && n < 10; k++) { // low scrap heaps: drive-over bumps of jumbled plates
+      const x = 58 + r() * 205, z = 58 + r() * 205;
+      if ((z > 168 && z < 195) || !free(x, z, 3)) continue;
+      n++;
+      for (let j = 0; j < 7; j++) this.box(x + (r() - 0.5) * 4, 0.12 + r() * 0.3, z + (r() - 0.5) * 4, 0.8 + r() * 1.6, 0.12, 0.6 + r() * 1.2, r() < 0.5 ? 'rust' : 'metal', r() * 3, 2, false);
+      this.paint(x, z, 7, 6, 'oil', 0.02);
+    }
+    for (const [x, z] of [[120, 160], [190, 140], [95, 100], [230, 70], [130, 250]]) { if (this.heightAt(x, z) > 0.1) continue; this.block(x, z, 1.1, 1.1, 1.3, 'rust'); this.fireSpots.push(new THREE.Vector3(x, 1.4, z)); }
     for (const [x, z, t] of [[60, 140, 'ammo'], [130, 60, 'health'], [200, 150, 'mine'], [255, 60, 'flame'], [140, 210, 'turbo'], [60, 260, 'missile'], [262, 262, 'health']]) this.pick(x, z, t);
     this.spawns.push({ x: 150, z: 160 }, { x: 240, z: 160 }, { x: 100, z: 255 });
   }
@@ -533,10 +583,16 @@ export class World {
     wall(L2, L2 + 1.1, { e: [[-176, -164]] }, X0, RX);
     this.addRamp(-90, -135, 40, 14, 0, L1, -1, 0);
     this.addRamp(-142.5, -170, 35, 12, L1, L2, -1, 0, { th: 1 });
-    // ceiling lights
-    for (let x = X0 + 6; x < X1; x += 16) for (let z = Z0 + 14; z < Z1; z += 16) { this.box(x, L1 - TH - 0.05, z, 4, 0.08, 0.5, 'lamp', 0, 4, false); if (x < RX) this.box(x, L2 - TH - 0.05, z, 4, 0.08, 0.5, 'lamp', 0, 4, false); }
+    // brighter interior: pale floors, lit ceilings, long light strips, yellow guide stripes
+    this.paint(cx, cz, X1 - X0 - 1, Z1 - Z0 - 1, 'gFloor', 0.03);
+    this.paint(cx, cz, X1 - X0 - 1, Z1 - Z0 - 1, 'gFloor', L1 + 0.03);
+    for (const [y, x0, x1] of [[L1 - TH - 0.03, X0, X1], [L2 - TH - 0.03, X0, RX]]) { const g = new THREE.PlaneGeometry(x1 - x0 - 1, Z1 - Z0 - 1); g.rotateX(Math.PI / 2); g.translate((x0 + x1) / 2, y, cz); this.addGeo(g, 'gCeil', false); }
+    for (let x = X0 + 8; x < X1; x += 16) for (let z = Z0 + 10; z < Z1; z += 14) { this.box(x, L1 - TH - 0.08, z, 6, 0.1, 0.5, 'gLamp', 0, 4, false); if (x < RX) this.box(x, L2 - TH - 0.08, z, 6, 0.1, 0.5, 'gLamp', 0, 4, false); }
+    for (const y of [0.05, L1 + 0.05]) for (const z of [Z0 + 22, Z1 - 22]) this.paint(cx, z, X1 - X0 - 8, 0.5, 'paintY', y + 0.01);
+    for (const [x, z] of [[X0 + 0.3, cz], [X1 - 0.3, cz]]) for (const y of [1.0, L1 + 0.8]) this.box(x, y, z, 0.1, 0.25, Z1 - Z0 - 4, 'neonOrange', 0, 4, false);
+    this.garageLights = [[-185, 3.5, -150], [-130, 3.5, -165], [-175, L1 + 3, -145]];
     this.box(X1 + 0.3, L1 + 3, -175, 0.1, 0.4, 20, 'neonPurple', 0, 4, false);
-    this.sign('PARKING', '#b066ff', X1 + 0.35, 3.3, -150, 14, 3.5, 1, 0);
+    this.sign('PARKING', '#b066ff', X1 + 0.6, L1 + 2.0, -150, 12, 2.6, 1, 0);
     this.sign('ROOF ↑', '#ffb02a', -124.5, L1 + 2.2, -177, 8, 2, 1, 0);
     // stuff inside
     for (let k = 0; k < 10; k++) this.prop(this.r() < 0.5 ? 'crate' : 'cone', X0 + 8 + this.r() * 84, Z0 + 6 + this.r() * 58, k < 5 ? 0.5 : L1 + 0.5);

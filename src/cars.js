@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as T from './textures.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import * as T from './textures.js?v=4';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },
@@ -54,7 +55,7 @@ function prepModel(tpl, length, tint, flipCheck) {
 }
 
 // Player: CarConcept roadster (CC-BY 4.0, Eric Chadwick / DGG) with bolted-on weapons.
-export function buildPlayerModel(tpl) {
+export function buildPlayerModel(tpl, trim = 'scythe') {
   if (!tpl) return buildProceduralPlayer();
   const flip = m => {
     m.updateMatrixWorld(true);
@@ -98,9 +99,10 @@ export function buildPlayerModel(tpl) {
   // ram spikes
   const spike = new THREE.ConeGeometry(0.08, 0.5, 8); spike.rotateX(Math.PI / 2);
   for (let i = -2; i <= 2; i++) mesh(spike, chrome, i * 0.36, 0.42, Z1 + 0.12, g);
+  const extra = [black, chrome]; if (trim) addTrim(g, trim, box, extra); const detail = mergeStatic(g);
   return {
-    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, H * 0.82, Z0 + 1.6), flameMuzzle: new THREE.Vector3(0, 0.55, Z1 + 0.3),
-    mats: P.mats.concat([black, chrome]), dentMeshes: P.dentMeshes, halfW: 1.15, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
+    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, H * 0.82, Z0 + 1.6), flameMuzzle: new THREE.Vector3(0, 0.55, Z1 + 0.3), detail,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: 1.15, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
   };
 }
 
@@ -143,6 +145,114 @@ export function buildEnemyModel(gltfScene, kind, tint, len) {
   };
 }
 
+
+// merge the bolted-on parts (guns, pods, trim) that sit directly under the car root into one mesh per material
+function mergeStatic(g, keep = new Set()) {
+  const by = new Map();
+  for (const o of g.children.slice()) {
+    if (!o.isMesh || keep.has(o) || o.children.length) continue;
+    o.updateMatrix();
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
+    for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
+    if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+    const e = by.get(o.material) || { geos: [], shadow: false }; e.geos.push(geo); e.shadow ||= o.castShadow; by.set(o.material, e);
+    g.remove(o);
+  }
+  const out = [];
+  for (const [mat, e] of by) { const m = new THREE.Mesh(mergeGeometries(e.geos), mat); m.castShadow = e.shadow; m.receiveShadow = true; g.add(m); out.push(m); }
+  return out;
+}
+// ---- driver trims: attachments that give each driver a distinct silhouette ----
+function glowMat(r, g, b) { return new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b) }); }
+export function addTrim(g, trim, box, extraMats) {
+  const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, X1 = box.max.x;
+  const black = new THREE.MeshStandardMaterial({ color: 0x141418, metalness: 0.8, roughness: 0.35 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, metalness: 1, roughness: 0.15 });
+  const bone = new THREE.MeshStandardMaterial({ color: 0xe9e2cc, metalness: 0.1, roughness: 0.7 });
+  extraMats.push(black, chrome, bone);
+  const det = []; const M = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = mesh(geo, mat, x, y, z, g); m.rotation.set(rx, ry, rz); det.push(m); return m; };
+  if (trim === 'scythe') {
+    // curved blades sweeping back from the rear wheels
+    const blade = new THREE.TorusGeometry(0.9, 0.06, 4, 16, Math.PI * 0.6); blade.scale(1, 1, 0.35);
+    for (const sx of [-1, 1]) M(blade, chrome, sx * (X1 + 0.15), 0.55, Z0 + 1.0, 0, sx * Math.PI / 2, Math.PI * 0.15);
+    M(new THREE.ConeGeometry(0.12, 0.9, 6), chrome, 0, H + 0.25, Z0 + 1.2, -0.6, 0, 0);
+  } else if (trim === 'widow') {
+    const red = glowMat(4, 0.1, 0.15); extraMats.push(red);
+    const tri = new THREE.ConeGeometry(0.32, 0.45, 3); 
+    M(tri, red, 0, H + 0.02, -0.25, Math.PI / 2, 0, 0).castShadow = false; M(tri, red, 0, H + 0.02, -0.7, -Math.PI / 2, 0, 0).castShadow = false;
+    const leg = new THREE.CylinderGeometry(0.035, 0.05, 1.3, 5);
+    for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) M(leg, black, sx * (X1 + 0.3), 0.75, Z0 + 1.0 + i * 1.1, 0, 0, sx * -0.9);
+  } else if (trim === 'hush') {
+    const cyan = glowMat(0.4, 2.2, 3); extraMats.push(cyan);
+    M(new RoundedBoxGeometry(1.5, 0.35, 0.18, 2, 0.06), bone, 0, 0.55, Z1 + 0.02);
+    for (let i = -3; i <= 3; i++) M(new THREE.BoxGeometry(0.03, 0.26, 0.05), black, i * 0.18, 0.55, Z1 + 0.12);
+    for (const sx of [-1, 1]) M(new THREE.BoxGeometry(0.42, 0.05, 0.05), cyan, sx * 0.45, H * 0.78, Z1 - 0.6).castShadow = false;
+  } else if (trim === 'mercy') {
+    const gold = glowMat(3, 2.1, 0.6); extraMats.push(gold);
+    M(new THREE.TorusGeometry(0.55, 0.05, 6, 24), gold, 0, H + 0.55, -0.2, Math.PI / 2, 0, 0).castShadow = false;
+    const plow = new THREE.CylinderGeometry(0.0, 1.25, 0.7, 4, 1); plow.rotateX(Math.PI / 2); plow.rotateZ(Math.PI / 4); plow.scale(1, 0.55, 1);
+    M(plow, chrome, 0, 0.45, Z1 + 0.25);
+    for (const sx of [-0.55, 0, 0.55]) { M(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 6), bone, sx, H + 0.15, Z0 + 0.6); M(new THREE.SphereGeometry(0.06, 6, 4), gold, sx, H + 0.34, Z0 + 0.6).castShadow = false; }
+  } else if (trim === 'marrow') {
+    const rib = new THREE.TorusGeometry(0.85, 0.07, 5, 14, Math.PI);
+    for (let i = 0; i < 4; i++) M(rib, bone, 0, H * 0.62, Z0 + 0.7 + i * 0.55, 0, 0, 0);
+    M(new THREE.CylinderGeometry(0.22, 0.26, 1.3, 10), black, 0, H + 0.35, Z0 + 1.0, -0.7, 0, 0);
+    M(new THREE.SphereGeometry(0.38, 10, 8), bone, 0, 0.75, Z1 + 0.15);
+    const eye = glowMat(4, 0.6, 0.1); extraMats.push(eye);
+    for (const sx of [-0.14, 0.14]) M(new THREE.SphereGeometry(0.07, 6, 4), eye, sx, 0.82, Z1 + 0.46).castShadow = false;
+  }
+  return det;
+}
+
+// Kenney Car Kit body (CC0) dressed as a driver: paint, weapons, trim.
+// recolour the saturated (paint) texels of a Kenney colormap to a driver colour; windows, tyres, chrome stay as they are
+const paintCache = new Map();
+function paintTexture(src, hex) {
+  const key = src.uuid + hex; if (paintCache.has(key)) return paintCache.get(key);
+  const img = src.image; if (!img || !img.width) return src;
+  const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
+  const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0);
+  const id = cx.getImageData(0, 0, cv.width, cv.height), a = id.data, tc = new THREE.Color(hex);
+  for (let i = 0; i < a.length; i += 4) {
+    const r = a[i] / 255, g = a[i + 1] / 255, b = a[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mx - mn < 0.28 || mx < 0.25) continue; // greys, blacks, glass
+    const l = 0.35 + 0.65 * mx;
+    a[i] = Math.min(255, tc.r * l * 255); a[i + 1] = Math.min(255, tc.g * l * 255); a[i + 2] = Math.min(255, tc.b * l * 255);
+  }
+  cx.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = src.colorSpace; t.flipY = src.flipY; t.magFilter = src.magFilter; t.minFilter = src.minFilter; t.wrapS = src.wrapS; t.wrapT = src.wrapT;
+  paintCache.set(key, t); return t;
+}
+export function buildDriverModel(tpl, d, len = 4.8, enemy = false) {
+  const P = prepModel(tpl, len, null);
+  if (d.paintHex) for (const m of P.mats) if (m.map) m.map = paintTexture(m.map, d.paintHex);
+  const g = P.root, box = P.box;
+  P.mats.forEach(m => { m.envMapIntensity = 1.2; m.metalness = 0.45; m.roughness = 0.42; });
+  g.traverse(o => { if (o.isMesh) P.dentMeshes.push(o); });
+  const wheels = [], wheelNodes = [];
+  g.traverse(o => { if (/^wheel-(front|back)-(left|right)$/.test(o.name)) wheelNodes.push(o); });
+  for (const wn of wheelNodes) {
+    const wp = g.worldToLocal(wn.getWorldPosition(new THREE.Vector3()));
+    const pivot = new THREE.Group(); pivot.position.copy(wp); g.add(pivot);
+    const spin = new THREE.Group(); pivot.add(spin); spin.attach(wn);
+    wheels.push({ pivot, spin, front: /front/.test(wn.name), r: 0.4 });
+  }
+  const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, W = box.max.x - box.min.x;
+  const black = new THREE.MeshStandardMaterial({ color: 0x16171b, metalness: 0.8, roughness: 0.35 });
+  const glowO = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.2) });
+  const extra = [black];
+  const muzzles = [];
+  gunParts(g, muzzles, [-W * 0.3, W * 0.3], H * 0.62, Z1 - 1.5, black);
+  mesh(new RoundedBoxGeometry(0.9, 0.3, 0.8, 2, 0.06), black, 0, H + 0.12, Z0 + 1.0, g);
+  const tube = new THREE.CylinderGeometry(0.1, 0.1, 0.04, 12); tube.rotateX(Math.PI / 2);
+  for (const sx of [-0.22, 0.22]) mesh(tube, glowO, sx, H + 0.12, Z0 + 1.42, g).castShadow = false;
+  addTrim(g, d.trim, box, extra); const detail = mergeStatic(g);
+  return {
+    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, H + 0.15, Z0 + 1.5), flameMuzzle: new THREE.Vector3(0, 0.6, Z1 + 0.3),
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: W / 2 * 0.95, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H, detail,
+  };
+}
+
 export class Car {
   constructor(game, o) {
     this.game = game; this.isPlayer = !!o.isPlayer; this.name = o.name; this.color = o.color;
@@ -167,6 +277,7 @@ export class Car {
     this.mg = this.isPlayer ? 300 : Infinity; this.missiles = this.isPlayer ? 6 : Infinity; this.turbo = 1;
     this.mines = o.mines || 0; this.fuel = o.fuel || 0; this.supers = o.supers || 0; this.prevMissile = false; this.prevSpecial = false; this.missileQueued = 0; this.special = this.fuel > 0 ? 'flame' : 'mine';
     this.burning = 0; this.burnBy = null; this.flaming = false;
+    this.drv = o.driver || null; this.spCharge = this.drv ? (this.isPlayer ? 0.6 : 0.15) : 0; this.ghostT = 0; this.ritesT = 0; if (this.drv) this.special = 'drv';
     this.input = { ...NEUTRAL };
     this.mgCd = 0; this.missileCd = 0; this.mineCd = 0; this.onGround = true; this.pitch = 0; this.roll = 0; this.airTime = 0;
     this.prevTP = 0; this.prevTR = 0; this.pitchRate = 0; this.rollRate = 0;
@@ -192,6 +303,7 @@ export class Car {
   damage(amount, attacker, hitPoint = null, dentDepth = 0) {
     if (!this.alive || amount <= 0) return;
     if (this.game.state !== 'play') return;
+    if (this.ritesT > 0) return;
     if (!this.isPlayer && attacker && !attacker.isPlayer && attacker !== this) amount *= this.game.diff?.infight ?? 1;
     this.hp -= amount; this.hitFlash = 1;
     if (attacker && attacker !== this) { this.lastAttacker = attacker; this.hitT = this.game.time; }
@@ -308,7 +420,7 @@ export class Car {
   physics(dt) {
     const s = this.stats, g = this.game, W = g.world;
     const inp = this.alive && g.state === 'play' && this.mode === 'drive' ? this.input : NEUTRAL;
-    const turboOn = this.alive && inp.turbo && this.turbo > 0.02 && inp.throttle >= 0 && this.mode === 'drive';
+    const turboOn = this.alive && (inp.turbo || this.ritesT > 0) && this.turbo > 0.02 && inp.throttle >= 0 && this.mode === 'drive';
     this.turboOn = turboOn;
     if (turboOn) this.turbo = Math.max(0, this.turbo - dt * 0.33); else this.turbo = Math.min(1, this.turbo + dt * 0.055);
     this.steerAmt = 0;
@@ -496,11 +608,13 @@ export class Car {
     g.audio.play('missile', this.isPlayer ? 1 : g.volAt(this.pos));
     return true;
   }
-  hasSpecial(k) { return k === 'mine' ? this.mines > 0 : k === 'flame' ? this.fuel > 0 : this.supers > 0; }
+  hasSpecial(k) { return k === 'drv' ? !!this.drv : k === 'mine' ? this.mines > 0 : k === 'flame' ? this.fuel > 0 : this.supers > 0; }
   useSpecial(held, pressed = held) {
     const g = this.game;
-    if (!this.hasSpecial(this.special)) { const nx = ['super', 'mine', 'flame'].find(k => this.hasSpecial(k)); if (nx) this.special = nx; }
-    if (this.special === 'super') {
+    if (!this.hasSpecial(this.special)) { const nx = ['super', 'mine', 'flame', 'drv'].find(k => this.hasSpecial(k)); if (nx) this.special = nx; }
+    if (this.special === 'drv') {
+      if (pressed) { if (this.spCharge >= 1) this.driverSpecial(); else if (this.isPlayer) g.audio.play('empty'); }
+    } else if (this.special === 'super') {
       if (pressed && this.supers > 0 && this.missileCd <= 0) {
         this.supers--; this.missileCd = 0.8;
         const mm = this.model.missileMuzzle;
@@ -520,13 +634,30 @@ export class Car {
     }
   }
   cycleSpecial() {
-    const order = ['mine', 'flame', 'super'], i = order.indexOf(this.special);
-    for (let k = 1; k <= 3; k++) { const n = order[(i + k) % 3]; if (this.hasSpecial(n)) { this.special = n; return; } }
+    const order = ['drv', 'mine', 'flame', 'super'], i = order.indexOf(this.special);
+    for (let k = 1; k <= 4; k++) { const n = order[(i + k) % 4]; if (this.hasSpecial(n)) { this.special = n; return; } }
+  }
+  driverSpecial() {
+    const g = this.game, sp = this.drv.special;
+    this.spCharge = 0;
+    if (sp.id === 'scythe') g.weapons.scythe(this);
+    else if (sp.id === 'widow') { const f = this.forward(this._d), r = this._u.set(f.z, 0, -f.x); for (const k of [-1, 0, 1]) g.weapons.mine(this.pos.clone().addScaledVector(f, -(this.half.z + 1.2)).addScaledVector(r, k * 1.6), this, true); }
+    else if (sp.id === 'ghost') { this.ghostT = 5; g.audio.play('turbo', this.isPlayer ? 0.7 : g.volAt(this.pos) * 0.5); for (const m of g.weapons.missiles) if (m.target === this) m.target = null; }
+    else if (sp.id === 'rites') { this.ritesT = 3; this.turbo = 1; g.audio.play('turbo', this.isPlayer ? 1 : g.volAt(this.pos)); }
+    else if (sp.id === 'mortar') { const mm = this.model.missileMuzzle; g.weapons.mortar(this.body.localToWorld(this._v.copy(mm).setY(mm.y - this.ch + 0.4)), this, this.aimTarget || g.weapons.findTarget(this.pos, this.forward(), this, 0.3, 120)); g.audio.play('missile', this.isPlayer ? 1 : g.volAt(this.pos)); }
+    if (this.isPlayer) g.hud.toast(sp.name + '!', this.color);
+    else if (g.player && this.pos.distanceTo(g.player.pos) < 90) g.hud.feed(`<b style="color:${this.color}">${this.name}</b> used <b>${sp.name}</b>`);
   }
 
   update(dt) {
     const g = this.game;
     this.mgCd -= dt; this.missileCd -= dt; this.mineCd -= dt; this.dentT -= dt;
+    if (this.drv && this.alive && g.state === 'play') this.spCharge = Math.min(1, this.spCharge + dt * (this.isPlayer ? 1 : (g.diff.spRate ?? 1)) / this.drv.special.recharge);
+    if (this.ghostT > 0) { this.ghostT -= dt; this.setGhost(this.ghostT > 0); }
+    if (this.ritesT > 0) {
+      this.ritesT -= dt; this.turbo = Math.max(this.turbo, 0.5);
+      if (Math.random() < 0.8) g.fx.fire(this.center(this._v).add(this._d.set((Math.random() - 0.5) * 2, 0.2, (Math.random() - 0.5) * 3)), 0.9);
+    }
     this.hitFlash = Math.max(0, this.hitFlash - dt * 3);
     if (!this.isPlayer && this.alive && g.state === 'play') this.think(dt);
     this.physics(dt);
@@ -585,7 +716,7 @@ export class Car {
       let best = null, bs = -Infinity, chaser = null, cd = 26;
       const fwd = this.forward(this._d);
       for (const c of g.cars) {
-        if (c === this || !c.alive) continue;
+        if (c === this || !c.alive || c.ghostT > 0) continue;
         const dx = c.pos.x - this.pos.x, dz = c.pos.z - this.pos.z, d = Math.hypot(dx, dz);
         if (d < cd && (dx * fwd.x + dz * fwd.z) / (d || 1) < -0.8) { cd = d; chaser = c; }
         const recentHit = c === this.lastAttacker && g.time - (this.hitT || -99) < 6;
@@ -640,7 +771,9 @@ export class Car {
           ai.roamT = 20 + Math.random() * 15;
           let item = null;
           if (Math.random() < 0.5) { let bd = 140; ai.item = null; for (const p of g.pickups.items) { if (!p.active || p.type === 'ammo' || (ai.bad && ai.bad.get(p) > g.time)) continue; const d = Math.hypot(p.x - this.pos.x, p.z - this.pos.z); if (d < bd && d > 10) { bd = d; item = p; } } }
-          if (item) { ai.goal.set(item.x, item.y, item.z); ai.item = item; }
+          const R = W.routeSpots;
+          if (!item && R?.length && Math.random() < 0.35) { const r = R[Math.floor(Math.random() * R.length)]; ai.goal.set(r.x, r.y, r.z); ai.item = null; }
+          else if (item) { ai.goal.set(item.x, item.y, item.z); ai.item = item; }
           else if (Math.random() < D.hunt && g.player?.alive) ai.goal.set(g.player.pos.x + (Math.random() - 0.5) * 60, g.player.pos.y, g.player.pos.z + (Math.random() - 0.5) * 60); // drift towards the action
           else ai.goal.copy(W.randomWalkable());
           ai.hasGoal = true;
@@ -686,10 +819,29 @@ export class Car {
     else { if (fL) steer += 0.6; if (fR) steer -= 0.6; }
     for (const m of g.weapons.mines) { if (!m.armed) continue; const mx = m.p.x - this.pos.x, mz = m.p.z - this.pos.z, md = Math.hypot(mx, mz); if (md < 12 && md > 0.1) { const a = wrap(Math.atan2(mx, mz) - this.heading); if (Math.abs(a) < 0.5) steer += a > 0 ? 0.8 : -0.8; } }
     if (ai.dodgeT > 0 && ai.threat) { steer = ai.dodgeDir; throttle = 1; inp.turbo = this.turbo > 0.15; inp.handbrake = ai.dodgeT > 0.55; }
+    // side whiskers: keep off walls and container corners
+    const wL = probe(1.1, 3.2), wR = probe(-1.1, 3.2);
+    if (wL && !wR) steer -= 0.35; else if (wR && !wL) steer += 0.35;
     if (ai.rev > 0) { ai.rev -= dt; throttle = -1; steer = ai.revSteer; }
     else {
       if (sp < 2.2 && throttle > 0) ai.stuck += dt; else ai.stuck = Math.max(0, ai.stuck - dt * 2);
-      if (ai.stuck > 0.9) { ai.rev = 0.9 + Math.random() * 0.6; ai.revSteer = steer > 0 ? -1 : 1; ai.stuck = 0; ai.pathT = 0; }
+      // progress watchdog: barely moved in the last 6 s (wedged, or circling at a wall) counts as stuck too
+      ai.wdT = (ai.wdT ?? 6) - dt;
+      if (ai.wdT <= 0) { ai.wdT = 6; const moved = ai.wdP ? Math.hypot(this.pos.x - ai.wdP.x, this.pos.z - ai.wdP.z) : 99; ai.wdP = (ai.wdP || new THREE.Vector3()).copy(this.pos); if (moved < 8 && !(close)) { ai.stuck = 1; ai.unstuckN = (ai.unstuckN || 0) + 1; } }
+      if (ai.stuck > 0.9) {
+        ai.unstuckN = (ai.unstuckN || 0) + 1; ai.lastStuckT = g.time;
+        ai.rev = 0.9 + Math.random() * 0.6; ai.revSteer = (ai.unstuckN % 2 ? 1 : -1) * (steer > 0 ? -1 : 1); ai.stuck = 0; ai.pathT = 0;
+        if (ai.unstuckN >= 3) { // give up on this goal: blacklist the pickup and pick somewhere else
+          if (ai.item) { (ai.bad ||= new Map()).set(ai.item, g.time + 20); ai.item = null; }
+          ai.hasGoal = false; ai.roamT = 0;
+        }
+        if (ai.unstuckN >= 5) { // still wedged: quietly hop to the nearest open nav cell when the player can't see it
+          const pl = g.player, far = !pl || pl.pos.distanceTo(this.pos) > 45 || !W.segmentClear(pl.center(this._v), me);
+          if (far) { const n = W.navNode(this.pos.x + (Math.random() - 0.5) * 20, this.pos.z + (Math.random() - 0.5) * 20, this.pos.y); if (n >= 0) { const np = W.navPos(n); this.pos.set(np.x, W.floorAt(np.x, np.z, np.y + 0.5), np.z); this.vel.set(0, 0, 0); } }
+          ai.unstuckN = 0; ai.path = null;
+        }
+      }
+      if (g.time - (ai.lastStuckT ?? -99) > 15) ai.unstuckN = 0;
     }
     inp.throttle = throttle; inp.steer = Math.max(-1, Math.min(1, steer));
     if (!inp.turbo) inp.turbo = this.turbo > 0.4 && Math.abs(diff) < 0.2 && dist > 40 && (ai.state !== 'roam');
@@ -704,10 +856,21 @@ export class Car {
     inp.mg = canShoot && td < D.mgRange && aim < D.aimCone && ai.burstOn;
     ai.mcd -= dt;
     if (ai.mcd <= 0 && canShoot && td < 95 && td > 8 && aim < 0.5 && g.time > D.grace + 3) { inp.missile = true; ai.mcd = (D.missileCd[0] + Math.random() * D.missileCd[1]) * (this.boss ? 0.45 : 1); }
+    if (this.drv && this.spCharge >= 1 && g.time > D.grace + 4) {
+      const id = this.drv.special.id;
+      const use = id === 'scythe' ? td < 8 : id === 'widow' ? !!ai.chaser || (td < 20 && aim > 2) : id === 'ghost' ? (!!ai.threat || this.hp / s.hp < 0.4) :
+        id === 'rites' ? (td < 35 && aim < 0.25 && ai.los) : id === 'mortar' ? (td > 25 && td < 100) : false;
+      if (use) { this.special = 'drv'; inp.special = true; this.prevSpecial = false; return; }
+    }
     if (this.supers > 0 && canShoot && td < 110 && aim < 0.4) { this.special = 'super'; inp.special = true; }
     else if (this.fuel > 0 && td < 13 && aim < 0.35 && ai.los) { this.special = 'flame'; inp.special = true; }
     else if (this.mines > 0 && ai.chaser && g.time > 5) { this.special = 'mine'; inp.special = Math.random() < 0.06; }
   }
 
+  setGhost(on) {
+    if (this._ghost === on) return; this._ghost = on;
+    for (const m of this.model.mats) { m.transparent = on || !!m.userData.wasT; if (m.userData.op0 === undefined) { m.userData.op0 = m.opacity; m.userData.wasT = m.transparent && !on; } m.opacity = on ? 0.18 : m.userData.op0; m.depthWrite = !on; }
+    this.glow.visible = !on && this.alive;
+  }
   dispose() { this.game.scene.remove(this.group); }
 }

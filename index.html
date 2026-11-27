@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05060a">
 <title>SCRAPYARD 9 — Car Combat</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=4">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -57,6 +57,25 @@
 <canvas id="bigmap" class="hidden" width="1024" height="1024"></canvas>
 <div id="rotate"><div class="phone"></div><div>Rotate your phone to landscape</div></div>
 
+<div id="select" class="screen hidden">
+  <div class="selTop">CHOOSE YOUR DRIVER</div>
+  <div id="selChips"></div>
+  <div class="selCard">
+    <button id="selPrev" class="selArrow">‹</button>
+    <div class="selInfo">
+      <div id="selName"></div>
+      <div id="selBio"></div>
+      <div id="selBars"></div>
+      <div id="selSpecial"></div>
+    </div>
+    <button id="selNext" class="selArrow">›</button>
+  </div>
+  <div class="selBtns"><button id="selBack" class="btn ghost small">BACK</button><button id="selGo" class="btn">DRIVE</button></div>
+  <div class="hint deskOnly">← → choose · Enter / Space drive · Esc back · 🎮 D-pad choose, A drive, B back</div>
+</div>
+<div id="zoneBanner"></div>
+<div id="introSkip" class="hidden">TAP OR PRESS ANY KEY TO SKIP</div>
+
 <div id="title" class="screen">
   <div class="logo"><span>SCRAPYARD</span><b>9</b></div>
   <div class="tag">VEHICULAR COMBAT // LAST CAR STANDING WINS</div>
@@ -66,13 +85,13 @@
   <button id="startBtn" class="btn hidden"><span class="deskOnly">START ENGINE</span><span class="touchOnly">TAP TO START</span></button>
   <div class="controls touchOnly">
     <div><b>Left thumb</b> drag to steer, push up for gas, pull down for brake/reverse</div>
-    <div><b>FIRE</b> machine gun · <b>MSL</b> homing missile · <b>💣/🔥</b> mines or flamethrower</div>
+    <div><b>FIRE</b> machine gun · <b>MSL</b> homing missile · <b>special</b> your driver's weapon (recharges), mines or flamethrower</div>
     <div><b>NOS</b> turbo · <b>DRIFT</b> handbrake · <b>⟲</b> flip back over · tap the <b>minimap</b> for the full map</div>
   </div>
   <div class="controls deskOnly">
     <div><b>W A S D</b> / <b>Arrows</b> drive</div>
     <div><b>Space</b> / <b>J</b> / Left-click machine gun</div>
-    <div><b>E</b> / <b>K</b> / Right-click homing missile &nbsp; <b>Q</b> mines / flamethrower (<b>Tab</b> swap)</div>
+    <div><b>E</b> / <b>K</b> / Right-click homing missile &nbsp; <b>Q</b> driver special / mines / flamethrower (<b>Tab</b> swap)</div>
     <div><b>Shift</b> turbo &nbsp; <b>Ctrl</b> / <b>L</b> handbrake</div>
     <div><b>C</b> look back &nbsp; <b>R</b> reset/flip car &nbsp; <b>N</b> full map &nbsp; <b>P</b> / <b>Esc</b> pause &nbsp; <b>M</b> mute</div>
     <div class="dim">🎮 Gamepad: <b>RT</b> gas <b>LT</b> brake <b>L-stick</b> steer <b>A</b> gun <b>X</b> missile <b>Y</b> special <b>B</b> drift <b>LB</b> turbo <b>RB</b> swap <b>D-pad ↑</b> map <b>Back</b> reset</div>
@@ -93,6 +112,6 @@
   <div class="hint">Press <b>R</b> or <b>Enter</b></div>
 </div>
 
-<script type="module" src="src/main.js"></script>
+<script type="module" src="src/main.js?v=4"></script>
 </body>
 </html>
