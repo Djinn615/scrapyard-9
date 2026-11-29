@@ -7,21 +7,21 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World, ZONE_MOODS } from './world.js?v=13';
-import { FX } from './fx.js?v=13';
-import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, buildHushModel, buildMarrowModel, buildJuggernautModel, STATS } from './cars.js?v=13';
-import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=13';
-import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=13';
-import { Weapons, Pickups } from './weapons.js?v=13';
-import { Props } from './props.js?v=13';
-import { HUD } from './hud.js?v=13';
-import { Audio } from './audio.js?v=13';
-import { Input } from './input.js?v=13';
-import { TouchControls } from './touch.js?v=13';
-import { TIERS, ORDER, isTouchDevice } from './quality.js?v=13';
-import * as T from './textures.js?v=13';
-import { Kit } from './kit.js?v=13';
-import { Leaderboard } from './leaderboard.js?v=14';
+import { World, ZONE_MOODS } from './world.js?v=15';
+import { FX } from './fx.js?v=15';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, buildHushModel, buildMarrowModel, buildJuggernautModel, STATS } from './cars.js?v=15';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=15';
+import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=15';
+import { Weapons, Pickups } from './weapons.js?v=15';
+import { Props } from './props.js?v=15';
+import { HUD } from './hud.js?v=15';
+import { Audio } from './audio.js?v=15';
+import { Input } from './input.js?v=15';
+import { TouchControls } from './touch.js?v=15';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=15';
+import * as T from './textures.js?v=15';
+import { Kit } from './kit.js?v=15';
+import { Leaderboard } from './leaderboard.js?v=15';
 
 const params = new URLSearchParams(location.search);
 // hidden capture flags (not linked anywhere in the UI): ?seed=N makes a run reproducible, ?rec=1 lets a recorder step frames,
@@ -329,10 +329,10 @@ class Game {
     const debrisNames = ['debris-door', 'debris-bumper', 'debris-plate-a', 'debris-spoiler-a', 'debris-tire'];
     // v5: Kenney CC0 kits (city/props + cars) bundled into two GLBs; CarConcept roadster (CC BY 4.0) for REAPER
     const [cityScene, carsScene, wreckScene, roadster, mercyV2, widowV2, hushV2, marrowV2, juggV2, driversScene, mapPropsScene] = await Promise.all([
-      get('assets/models/kit-city.glb?v=13'), get('assets/models/kit-cars.glb?v=13'), get('assets/models/kit-wrecks.glb?v=13'),
-      get('assets/models/roadster.glb?v=13'), get('assets/models/mother-mercy-v2.glb?v=13'), get('assets/models/widow-v2.glb?v=13'),
-      get('assets/models/hush-v2.glb?v=13'), get('assets/models/marrow-v2.glb?v=13'), get('assets/models/juggernaut-v2.glb?v=13'),
-      get('assets/models/drivers-showroom.glb?v=13'), get('assets/models/map-props.glb?v=13'),
+      get('assets/models/kit-city.glb?v=15'), get('assets/models/kit-cars.glb?v=15'), get('assets/models/kit-wrecks.glb?v=15'),
+      get('assets/models/roadster.glb?v=15'), get('assets/models/mother-mercy-v2.glb?v=15'), get('assets/models/widow-v2.glb?v=15'),
+      get('assets/models/hush-v2.glb?v=15'), get('assets/models/marrow-v2.glb?v=15'), get('assets/models/juggernaut-v2.glb?v=15'),
+      get('assets/models/drivers-showroom.glb?v=15'), get('assets/models/map-props.glb?v=15'),
     ]);
     let K = null;
     try { if (cityScene && carsScene) K = { city: new Kit(cityScene), cars: new Kit(wreckScene || carsScene, { car: { mul: 0.3, sat: 0.22 } }) }; } catch (e) { console.warn('kit failed', e); }
@@ -387,9 +387,10 @@ class Game {
     this.setupMatch();
     this.state = 'title';
     $('loading').classList.add('hidden'); $('startBtn').classList.remove('hidden'); $('lbBtn')?.classList.remove('hidden');
+    this.lb?.refreshRemote()?.then(() => this.lb?.paintStatus());
     this.renderer.compile(this.scene, this.camera);
     if (params.has('reel')) {
-      try { const m = await import('./reels.js?v=13'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
+      try { const m = await import('./reels.js?v=15'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
     } else if (params.has('autostart')) this.start();
     window.__ready = true;
   }
@@ -451,6 +452,7 @@ class Game {
     this.score = 0; this.combo = 1; this.comboT = 0; this.comboMaxT = 8;
     this.maxCombo = 1; this.ramKills = 0; this.specialKills = 0; this.airStunts = 0; this.driftStunts = 0;
     this.lb?.resetMatchTracking(); this.lb?.cancelEntry();
+    this.lb?.refreshRemote();
     this.best = +(localStorage.getItem('sy9best_' + this.diffName) || localStorage.getItem('sy9best') || 0);
     this.hitstop = 0;
     this.bossSpawned = false; this.boss = null; this.bossTimer = null;
@@ -563,8 +565,12 @@ class Game {
     this.lbOpen = force ?? !this.lbOpen;
     if (this.lbOpen) {
       this.lb?.renderTable($('lbModalList'));
+      this.lb?.paintStatus();
       $('lbModal')?.classList.remove('hidden');
       this.audio.play('lock');
+      this.lb?.refreshRemote()?.then(() => {
+        if (this.lbOpen) this.lb?.renderTable($('lbModalList'));
+      });
     } else {
       $('lbModal')?.classList.add('hidden');
     }
@@ -742,19 +748,27 @@ class Game {
     }
     $('overStats').textContent = (win ? `LAST CAR STANDING · ${dName}` : `YOUR RIDE IS SCRAP · ${dName}`) + (best ? ' · NEW BEST!' : '');
     const official = !this.autopilot && !this.reel && !params.has('rec');
-    if (official) {
-      this.lb?.beginEntry($('overEntry'), $('overBoard'), {
-        score: this.score,
-        driver: dName,
-        color: dObj.color,
-        diff: this.diff.name,
-        kills: this.player.kills,
-        badge: win ? 'WIN' : 'W' + Math.min(this.wave + 1, this.waves.length),
-        official: true,
-      }, (res, note) => {
+    const runData = {
+      score: this.score,
+      driver: dName,
+      color: dObj.color,
+      diff: this.diff.name,
+      car: this.driverId,
+      difficulty: this.diffName,
+      kills: this.player.kills,
+      badge: win ? 'WIN' : 'W' + Math.min(this.wave + 1, this.waves.length),
+      official: true,
+    };
+    const startEntry = () => {
+      if (this.state !== 'over') return;
+      this.lb?.beginEntry($('overEntry'), $('overBoard'), runData, (res, note) => {
         this.audio.play(res.rank === 1 ? 'win' : 'lock');
         this.showLbToast(note, res.rank === 1 ? '#ffd84d' : '#5ee0ff');
       });
+    };
+    if (official) {
+      // Refresh the global board before qualifying; netboard times out quickly so this never hangs the over screen.
+      Promise.resolve(this.lb?.refreshRemote()).then(startEntry, startEntry);
     } else {
       this.lb?.cancelEntry();
       this.lb?.renderTable($('overBoard'), null);

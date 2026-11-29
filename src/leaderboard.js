@@ -1,10 +1,15 @@
 // Classic 3-letter arcade initials leaderboard + live rank-overtake notifications for SCRAPYARD 9.
 // Users only: no seeded / bot rows. Empty Top 10 starts blank; any score > 0 qualifies while a slot is open.
+// When configured, qualification and the displayed Top 10 use the shared online board; localStorage is the offline fallback.
+import { driverById } from './drivers.js?v=15';
+import { isConfigured, fetchTop10, postScore } from './netboard.js?v=15';
+
 const KEY = 'sy9_lb_v2';
 const OLD_KEY = 'sy9_lb_v1';
 const TAG_KEY = 'sy9_tag';
 const MAX_ROWS = 10;
-const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const DIFF_LABEL = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD', twisted: 'TWISTED' };
 
 function isSeedRow(r) {
   if (!r || typeof r !== 'object') return true;
@@ -19,26 +24,54 @@ function normalizeRows(raw) {
     .map(r => ({
       tag: sanitizeTag(r.tag),
       score: Math.max(0, Math.round(+r.score || 0)),
-      driver: String(r.driver || 'REAPER'),
-      color: String(r.color || '#ff3a5a'),
-      diff: String(r.diff || 'NORMAL'),
+      driver: String(r.driver || displayCar(r.car).name),
+      color: String(r.color || displayCar(r.car).color),
+      diff: String(r.diff || DIFF_LABEL[(r.difficulty || '').toLowerCase()] || 'NORMAL'),
       kills: Math.max(0, Math.round(+r.kills || 0)),
-      badge: String(r.badge || 'W1'),
+      badge: String(r.badge || ''),
       seed: false,
       id: r.id || null,
+      car: r.car || null,
+      difficulty: r.difficulty || null,
     }))
     .sort((a, b) => b.score - a.score)
     .slice(0, MAX_ROWS);
 }
 
+function displayCar(carId) {
+  const d = driverById(carId);
+  return d ? { name: d.name, color: d.color } : { name: 'REAPER', color: '#ff3a5a' };
+}
+
+function rowFromRemote(r) {
+  const d = displayCar(r.car);
+  return {
+    tag: sanitizeTag(r.tag),
+    score: Math.max(0, Math.round(+r.score || 0)),
+    driver: d.name,
+    color: d.color,
+    diff: DIFF_LABEL[(r.difficulty || '').toLowerCase()] || String(r.difficulty || 'NORMAL').toUpperCase(),
+    kills: 0,
+    badge: '',
+    seed: false,
+    id: r.id != null ? 'g_' + r.id : null,
+    car: r.car,
+    difficulty: r.difficulty,
+    remote: true,
+  };
+}
+
 export function sanitizeTag(raw) {
-  const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const s = String(raw || '').toUpperCase().replace(/[^A-Z]/g, '');
   return (s + 'AAA').slice(0, 3);
 }
 
 export class Leaderboard {
   constructor() {
-    this.rows = this._load();
+    this.localRows = this._load();
+    this.rows = this.localRows.slice();
+    this.online = false;
+    this.status = isConfigured() ? '' : 'OFFLINE — local scores';
     this.lastTag = sanitizeTag(localStorage.getItem(TAG_KEY) || 'ACE');
     this.editing = false;
     this.open = false;
@@ -47,6 +80,7 @@ export class Leaderboard {
     this._slots = this.lastTag.split('');
     this._cursor = 0;
     this._lastSavedId = null;
+    this._refreshing = null;
   }
 
   _load() {
@@ -65,8 +99,58 @@ export class Leaderboard {
     return [];
   }
 
-  _save() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.rows)); } catch {}
+  _saveLocal() {
+    try { localStorage.setItem(KEY, JSON.stringify(this.localRows)); } catch {}
+  }
+
+  _setStatus(text, online) {
+    this.status = text;
+    this.online = !!online;
+    this.paintStatus();
+  }
+
+  paintStatus() {
+    const on = this.online;
+    const text = this.status || (on ? '' : 'OFFLINE — local scores');
+    for (const id of ['lbStatus', 'lbModalStatus', 'overStatus']) {
+      const el = document.getElementById(id);
+      if (!el) continue;
+      if (text) {
+        el.textContent = text;
+        el.classList.remove('hidden');
+        el.classList.toggle('off', !on);
+        el.classList.toggle('live', on);
+      } else {
+        el.textContent = '';
+        el.classList.add('hidden');
+        el.classList.remove('off', 'live');
+      }
+    }
+  }
+
+  // Fetch the global Top 10. Resolves quickly (short timeout in netboard) so the game is never blocked.
+  refreshRemote() {
+    if (this._refreshing) return this._refreshing;
+    this._refreshing = this._refreshRemote().finally(() => { this._refreshing = null; });
+    return this._refreshing;
+  }
+
+  async _refreshRemote() {
+    if (!isConfigured()) {
+      this.rows = this.localRows.slice();
+      this._setStatus('OFFLINE — local scores', false);
+      return false;
+    }
+    try {
+      const raw = await fetchTop10();
+      this.rows = normalizeRows((raw || []).map(rowFromRemote));
+      this._setStatus('', true);
+      return true;
+    } catch {
+      this.rows = this.localRows.slice();
+      this._setStatus('OFFLINE — local scores', false);
+      return false;
+    }
   }
 
   resetMatchTracking() {
@@ -99,21 +183,64 @@ export class Leaderboard {
     return { rank: r, tag: rivalTag, text: `▲ PASSED [${rivalTag}] — NOW #${r}!`, color: r <= 3 ? '#ffd84d' : '#5ee0ff', record: false };
   }
 
-  submit(tag, { score, driver, color, diff, kills, badge, official = true }) {
-    if (official === false) return null;
+  _insertLocal(entry) {
+    this.localRows = normalizeRows(this.localRows.concat([entry]));
+    this._saveLocal();
+  }
+
+  submit(tag, data, { official = true } = {}) {
+    const { score, driver, color, diff, kills, badge } = data;
+    if (official === false || data.official === false) return null;
     if (!(score > 0) || this.rankFor(score) == null) return null;
     const clean = sanitizeTag(tag);
     this.lastTag = clean;
     try { localStorage.setItem(TAG_KEY, clean); } catch {}
     const id = 'r_' + Date.now() + '_' + Math.floor(score);
-    const entry = { tag: clean, score: Math.round(score), driver, color, diff, kills, badge, seed: false, id };
-    this.rows.push(entry);
-    this.rows.sort((a, b) => b.score - a.score);
-    this.rows = this.rows.slice(0, MAX_ROWS);
-    this._save();
-    const rank = this.rows.findIndex(x => x.id === id) + 1;
+    const entry = {
+      tag: clean,
+      score: Math.round(score),
+      driver: driver || displayCar(data.car).name,
+      color: color || displayCar(data.car).color,
+      diff: diff || DIFF_LABEL[(data.difficulty || '').toLowerCase()] || 'NORMAL',
+      kills: Math.max(0, Math.round(+kills || 0)),
+      badge: String(badge || ''),
+      seed: false,
+      id,
+      car: data.car || null,
+      difficulty: data.difficulty || null,
+    };
+    this._insertLocal(entry);
+    this.rows = normalizeRows(this.rows.concat([entry]));
     this._lastSavedId = id;
+    const rank = this.rows.findIndex(x => x.id === id) + 1;
     return { rank, tag: clean, entry };
+  }
+
+  async submitAndSync(tag, data, { official = true } = {}) {
+    const res = this.submit(tag, data, { official });
+    if (!res) return null;
+    if (!official || data.official === false) return res;
+    if (!isConfigured() || !this.online) {
+      this._setStatus('OFFLINE — local scores', false);
+      return res;
+    }
+    try {
+      await postScore({
+        tag: res.tag,
+        score: res.entry.score,
+        car: data.car,
+        difficulty: data.difficulty,
+      });
+      await this.refreshRemote();
+      // Keep the just-saved row highlighted even if the refresh assigned a server id.
+      const mine = this.rows.find(r => r.tag === res.tag && r.score === res.entry.score);
+      if (mine) this._lastSavedId = mine.id;
+      const rank = mine ? this.rows.findIndex(r => r.id === mine.id) + 1 : res.rank;
+      return { ...res, rank: rank || res.rank, entry: mine || res.entry };
+    } catch {
+      this._setStatus('OFFLINE — local scores', false);
+      return res;
+    }
   }
 
   renderTable(container, highlightId = this._lastSavedId) {
@@ -135,15 +262,17 @@ export class Leaderboard {
         n === 1 ? 'gold' : n === 2 ? 'silver' : n === 3 ? 'bronze' : '',
         highlightId && r.id === highlightId ? 'mine' : '',
       ].filter(Boolean).join(' ');
+      const meta = [r.diff, r.badge].filter(Boolean).join(' · ');
       return `<div class="${cls}">
         <span class="lbPos">#${n}</span>
         <span class="lbTag">${r.tag}</span>
         <span class="lbDrv" style="--dc:${r.color}">${r.driver}</span>
-        <span class="lbMeta">${r.diff} · ${r.badge}</span>
+        <span class="lbMeta">${meta}</span>
         <span class="lbScore">${r.score.toLocaleString()}</span>
       </div>`;
     }).join('');
     container.innerHTML = html;
+    this.paintStatus();
   }
 
   // Interactive 3-letter arcade initial picker mounted inside #overEntry
@@ -262,7 +391,9 @@ export class Leaderboard {
     const tag = this._slots.join('');
     this.editing = false;
     this._pending = null;
-    const res = this.submit(tag, runData);
+    const official = runData.official !== false;
+    // Optimistic local write first so the UI never waits on the network.
+    const res = this.submit(tag, runData, { official });
     if (!res) return null;
     const note = res.rank === 1
       ? `★ [${res.tag}] CLAIMED #1 ON THE LEADERBOARD! ★`
@@ -270,6 +401,22 @@ export class Leaderboard {
     entryEl.innerHTML = `<div class="lbPlaced${res.rank === 1 ? ' rec' : ''}">${note}</div>`;
     this.renderTable(tableEl, res.entry.id);
     if (onSaved) onSaved(res, note);
+    if (official && isConfigured() && this.online) {
+      postScore({
+        tag: res.tag,
+        score: res.entry.score,
+        car: runData.car,
+        difficulty: runData.difficulty,
+      }).then(() => this.refreshRemote()).then(() => {
+        const mine = this.rows.find(r => r.tag === res.tag && r.score === res.entry.score);
+        if (mine) this._lastSavedId = mine.id;
+        this.renderTable(tableEl, this._lastSavedId);
+      }).catch(() => {
+        this._setStatus('OFFLINE — local scores', false);
+      });
+    } else if (official && isConfigured() && !this.online) {
+      this._setStatus('OFFLINE — local scores', false);
+    }
     return res;
   }
 }
