@@ -173,14 +173,23 @@ body.touch #diffDesc { font-size: 12px; }
 #tbSpecial[data-kind="drv"].charging { opacity: .55; }
 
 /* v6 score / combo / hit marker */
+.pill.score { position: relative; }
 .pill.score #comboVal { margin-left: 10px; color: #ffd84d; font-size: 20px; transition: opacity .2s; }
+#comboBar { position: absolute; left: 8px; right: 8px; bottom: 2px; height: 3px; background: rgba(255,255,255,.16); overflow: hidden; }
+#comboFill { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ff8a1f, #ffd84d); box-shadow: 0 0 8px #ffd84d; }
 .scorePop { position: absolute; left: 50%; top: 31%; transform: translateX(-50%); font-family: 'Russo One'; font-size: 30px; color: #ffd84d; text-shadow: 0 0 14px rgba(255,200,60,.7), 0 2px 2px #000; animation: scorePop 1.3s ease-out forwards; pointer-events: none; white-space: nowrap; }
 @keyframes scorePop { 0% { opacity: 0; transform: translate(-50%, 14px) scale(.7); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.15); } 25% { transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -46px); } }
-#hitmark { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; opacity: 0; pointer-events: none;
-  background: linear-gradient(45deg, transparent 46%, #fff 46%, #fff 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, #fff 46%, #fff 54%, transparent 54%);
+#hitmark { position: absolute; left: 50%; top: 46%; width: 34px; height: 34px; margin: -17px 0 0 -17px; opacity: 0; pointer-events: none; --hm: #fff;
+  background: linear-gradient(45deg, transparent 46%, var(--hm) 46%, var(--hm) 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, var(--hm) 46%, var(--hm) 54%, transparent 54%);
   -webkit-mask: radial-gradient(circle, transparent 7px, #000 8px); mask: radial-gradient(circle, transparent 7px, #000 8px); }
 #hitmark.on { animation: hitmark .18s ease-out; }
+#hitmark.crit { --hm: #ffd84d; filter: drop-shadow(0 0 7px #ff3ce6) drop-shadow(0 0 4px #ffd84d); }
+#hitmark.crit.on { animation: hitmarkCrit .24s ease-out; }
+#hitmark.kill { --hm: #ff2a4a; filter: drop-shadow(0 0 10px #ff2035) drop-shadow(0 0 4px #fff); }
+#hitmark.kill.on { animation: hitmarkKill .3s ease-out; }
 @keyframes hitmark { 0% { opacity: 1; transform: scale(1.3); } 100% { opacity: 0; transform: scale(1); } }
+@keyframes hitmarkCrit { 0% { opacity: 1; transform: scale(1.7); } 45% { opacity: 1; transform: scale(1.25); } 100% { opacity: 0; transform: scale(1.05); } }
+@keyframes hitmarkKill { 0% { opacity: 1; transform: scale(1.9); } 40% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(1.05); } }
 
 /* v6 class badge on driver select */
 #selBars .sclass { font: 700 clamp(12px, 2.2vh, 17px) 'Russo One', sans-serif; color: var(--cc); letter-spacing: .14em; margin: 2px 0 6px; text-shadow: 0 0 10px var(--cc); }
@@ -188,3 +197,86 @@ body.touch #diffDesc { font-size: 12px; }
 #selBars .sclass small { display: block; font: 600 clamp(10px, 1.7vh, 13px) 'Rajdhani', sans-serif; color: #bbb; letter-spacing: .06em; text-shadow: none; }
 
 .vrow input[type=range] { width: clamp(70px, 18vw, 150px); accent-color: #ff3a4a; vertical-align: middle; margin: 0 10px 0 6px; }
+
+/* v8 combat HUD, telemetry, feedback & replay UI */
+#crosshair { transition: border-color .1s, box-shadow .1s, transform .1s; }
+#crosshair.lead { border-color: #3cf; box-shadow: 0 0 12px rgba(60,220,255,.75), inset 0 0 8px rgba(255,154,58,.6); transform: translate(-50%,-50%) scale(.92); }
+#crosshair.lead::after { background: #ff9a3a; box-shadow: 0 0 8px #ff9a3a; }
+#lock.blocked { border-color: #9aa4b2 !important; border-style: dashed; opacity: .45; box-shadow: none; }
+#turboFill.drifting { background: linear-gradient(90deg, #ffae19, #ffd84d 55%, #5ee0ff); box-shadow: 0 0 16px #ffd84d, 0 0 22px rgba(94,224,255,.75); animation: driftPulse .3s ease-in-out infinite alternate; }
+@keyframes driftPulse { from { filter: brightness(1); } to { filter: brightness(1.35); } }
+
+#bossBar { position: absolute; top: 66px; left: 50%; transform: translateX(-50%); width: min(440px, 56vw); pointer-events: none; }
+.bossHead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; padding: 0 4px; font-family: 'Russo One'; letter-spacing: 2px; }
+#bossName { font-size: 16px; color: #ff4a5a; text-shadow: 0 0 12px rgba(255,40,60,.8), 0 1px 2px #000; }
+#bossPhase { font-family: 'Rajdhani'; font-weight: 700; font-size: 12px; letter-spacing: 2.5px; color: #ffcf9a; background: rgba(180,20,35,.38); border: 1px solid rgba(255,70,90,.5); padding: 1px 8px; transform: skewX(-12deg); }
+.bossTrack { position: relative; height: 14px; background: rgba(10,8,14,.82); border: 1px solid rgba(255,60,80,.65); transform: skewX(-14deg); overflow: hidden; box-shadow: 0 0 16px rgba(255,30,50,.28); }
+#bossFill { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: linear-gradient(90deg, #9a081e, #ff2a4a 68%, #ff7a52); box-shadow: 0 0 14px rgba(255,45,70,.75); transition: width .12s; }
+.bossMark { position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: rgba(255,255,255,.8); box-shadow: 0 0 4px #000; }
+#bossBar.overdrive .bossTrack { border-color: #ffd84d; box-shadow: 0 0 22px rgba(255,90,30,.75), 0 0 10px rgba(255,216,77,.6); animation: bossOver .45s ease-in-out infinite alternate; }
+#bossBar.overdrive #bossFill { background: linear-gradient(90deg, #ff1830, #ff6a1a 60%, #ffd84d); }
+#bossBar.overdrive #bossPhase { color: #ffd84d; border-color: #ffd84d; background: rgba(255,60,20,.55); box-shadow: 0 0 10px rgba(255,140,30,.6); }
+@keyframes bossOver { from { filter: brightness(1); } to { filter: brightness(1.3); } }
+
+#breatherBar { position: absolute; top: 68px; left: 50%; transform: translateX(-50%) skewX(-12deg); display: flex; align-items: center; gap: 14px; padding: 6px 20px; background: linear-gradient(180deg, rgba(10,18,32,.88), rgba(10,14,24,.68)); border: 1px solid rgba(94,224,255,.6); box-shadow: 0 0 18px rgba(80,220,255,.25); font-family: 'Russo One'; letter-spacing: 2px; }
+#breatherNext { font-size: 14px; color: #9fdcff; }
+#breatherTime { font-size: 20px; color: #ffd84d; text-shadow: 0 0 10px rgba(255,216,77,.6); }
+
+#dmgArc { position: absolute; left: 50%; top: 46%; width: 128px; height: 128px; margin: -64px 0 0 -64px; border-radius: 50%; border: 6px solid transparent; border-top-color: #ff2a4a; filter: drop-shadow(0 0 10px rgba(255,30,60,.95)); opacity: 0; pointer-events: none; transform-origin: 50% 50%; }
+
+#missileWarn { position: absolute; top: 114px; left: 50%; transform: translateX(-50%) skewX(-12deg); padding: 5px 18px; font-family: 'Russo One'; font-size: 16px; letter-spacing: 2.5px; color: #ffd84d; background: rgba(140,12,24,.82); border: 1px solid #ff4a3a; box-shadow: 0 0 18px rgba(255,50,40,.65); text-shadow: 0 0 10px rgba(255,120,40,.9); animation: missilePulse var(--mw-spd, .36s) ease-in-out infinite alternate; pointer-events: none; white-space: nowrap; }
+@keyframes missilePulse { from { opacity: .45; border-color: #ff2a4a; color: #ff8a60; } to { opacity: 1; border-color: #ffd84d; color: #fff0a8; box-shadow: 0 0 26px rgba(255,90,30,.95); } }
+
+#edgeArrows { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.earrow { position: absolute; left: 0; top: 0; width: 20px; height: 20px; display: none; --ac: #ff3a5a; filter: drop-shadow(0 0 6px var(--ac)); transform-origin: 50% 50%; }
+.earrow::before { content: ''; display: block; width: 100%; height: 100%; background: var(--ac); clip-path: polygon(50% 0%, 100% 100%, 50% 74%, 0% 100%); }
+.earrow.boss { width: 28px; height: 28px; --ac: #ff2035; filter: drop-shadow(0 0 10px #ff2035) drop-shadow(0 0 3px #fff); animation: earrowPulse .45s ease-in-out infinite alternate; }
+.earrow.heal { width: 22px; height: 22px; --ac: #2bff88; filter: drop-shadow(0 0 8px #2bff88); animation: earrowPulse .6s ease-in-out infinite alternate; }
+@keyframes earrowPulse { from { opacity: .65; } to { opacity: 1; } }
+
+#flipPrompt { position: absolute; bottom: 112px; left: 50%; transform: translateX(-50%) skewX(-10deg); padding: 7px 18px; background: rgba(16,12,8,.84); border: 1px solid #ffd84d; color: #ffd84d; font-family: 'Russo One'; font-size: 15px; letter-spacing: 2px; box-shadow: 0 0 18px rgba(255,216,77,.35); animation: flipPulse .65s ease-in-out infinite alternate; white-space: nowrap; }
+#flipPrompt b { display: inline-block; padding: 1px 7px; margin: 0 2px; background: rgba(255,216,77,.2); border: 1px solid #ffd84d; border-radius: 3px; color: #fff; }
+@keyframes flipPulse { from { opacity: .65; } to { opacity: 1; box-shadow: 0 0 26px rgba(255,216,77,.65); } }
+
+#spBar { position: relative; height: 7px; margin: 4px 0 6px; background: rgba(0,0,0,.62); border: 1px solid rgba(255,255,255,.22); transform: skewX(-16deg); overflow: hidden; }
+#spBarFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0%; background: linear-gradient(90deg, #ff3a5a, #ff8a3a); transition: width .08s; }
+#spBarFill.ready { background: linear-gradient(90deg, #ff6a1a, #ffd84d); box-shadow: 0 0 12px #ffd84d; animation: spReady .55s ease-in-out infinite alternate; }
+#spBarFill.active { background: linear-gradient(90deg, #33c8ff, #ffd84d); box-shadow: 0 0 12px #3cf; }
+@keyframes spReady { from { filter: brightness(.95); } to { filter: brightness(1.4); } }
+
+#spTray { display: flex; gap: 5px; flex-wrap: wrap; margin: 2px 0 5px; }
+.spChip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; font-family: 'Russo One'; font-size: 11px; letter-spacing: .5px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.05); color: #cfd8e0; border-radius: 3px; transform: skewX(-10deg); }
+.spChip.ready { border-color: rgba(94,224,255,.6); color: #fff; }
+.spChip.on { border-color: #ffd84d; background: rgba(255,216,77,.22); color: #fff; box-shadow: 0 0 8px rgba(255,216,77,.45); }
+.spChip.empty { opacity: .36; }
+
+#overRank { font-family: 'Russo One'; font-size: 46px; line-height: 1; padding: 6px 24px; color: #ffd84d; border: 2px solid currentColor; background: rgba(10,14,24,.72); transform: skewX(-12deg); letter-spacing: 4px; text-shadow: 0 0 18px currentColor; box-shadow: 0 0 24px rgba(255,216,77,.35); }
+#overRank:empty { display: none; }
+#overRank.rank-S, #overRank[data-rank="S"] { color: #ffd84d; }
+#overRank.rank-A, #overRank[data-rank="A"] { color: #5ee0ff; }
+#overRank.rank-B, #overRank[data-rank="B"] { color: #7dffb8; }
+#overRank.rank-C, #overRank[data-rank="C"] { color: #ff8a5a; }
+#overGrid { display: grid; grid-template-columns: repeat(3, minmax(112px, 1fr)); gap: 10px; width: min(500px, 90vw); }
+#overGrid:empty { display: none; }
+#overGrid > div { background: linear-gradient(180deg, rgba(14,20,34,.85), rgba(10,14,24,.65)); border: 1px solid rgba(94,224,255,.32); border-top: 2px solid rgba(255,138,31,.75); padding: 8px 12px; text-align: center; transform: skewX(-8deg); }
+#overGrid > div small, #overGrid > div span { display: block; font-size: 11px; letter-spacing: 2px; color: #9fdcff; }
+#overGrid > div b, #overGrid > div strong { display: block; font-family: 'Russo One'; font-weight: 400; font-size: 22px; color: #fff; margin-top: 2px; text-shadow: 0 0 8px rgba(255,255,255,.25); }
+.menuRow { display: flex; gap: 12px; align-items: center; justify-content: center; flex-wrap: wrap; pointer-events: auto; }
+
+body.touch #bossBar { top: calc(max(8px, env(safe-area-inset-top)) + 34px); width: min(260px, 42vw); margin-left: 22px; }
+body.touch #bossName { font-size: 12px; }
+body.touch #bossPhase { font-size: 9px; padding: 0 5px; }
+body.touch .bossTrack { height: 10px; }
+body.touch #breatherBar { top: calc(max(8px, env(safe-area-inset-top)) + 34px); margin-left: 22px; padding: 3px 12px; gap: 8px; }
+body.touch #breatherNext { font-size: 11px; }
+body.touch #breatherTime { font-size: 15px; }
+body.touch #missileWarn { top: calc(max(8px, env(safe-area-inset-top)) + 74px); font-size: 12px; padding: 3px 12px; letter-spacing: 1.5px; }
+body.touch #dmgArc { width: 92px; height: 92px; margin: -46px 0 0 -46px; border-width: 5px; }
+body.touch #flipPrompt { display: none !important; }
+body.touch .earrow { width: 16px; height: 16px; }
+body.touch .earrow.boss { width: 22px; height: 22px; }
+body.touch #overRank { font-size: 28px; padding: 4px 16px; }
+body.touch #overGrid { gap: 6px; grid-template-columns: repeat(3, minmax(84px, 1fr)); }
+body.touch #overGrid > div { padding: 5px 7px; }
+body.touch #overGrid > div b, body.touch #overGrid > div strong { font-size: 16px; }
+body.touch .menuRow { gap: 8px; }

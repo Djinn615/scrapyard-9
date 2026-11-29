@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05060a">
 <title>SCRAPYARD 9 — Car Combat</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=12">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -19,14 +19,20 @@
 <div id="hud" class="hidden">
   <div id="topbar">
     <div class="pill"><span class="lbl">WAVE</span><span id="enemyCount">4</span></div>
-    <div class="pill score"><span class="lbl">SCORE</span><span id="scoreVal">0</span><b id="comboVal"></b></div>
+    <div class="pill score"><span class="lbl">SCORE</span><span id="scoreVal">0</span><b id="comboVal"></b><div id="comboBar" class="hidden"><i id="comboFill"></i></div></div>
     <div class="pill"><span class="lbl">TIME</span><span id="timer">0:00</span></div>
   </div>
+  <div id="bossBar" class="hidden"><div class="bossHead"><span id="bossName">JUGGERNAUT</span><small id="bossPhase">SUPER-TANK</small></div><div class="bossTrack"><div id="bossFill"></div><i class="bossMark"></i></div></div>
+  <div id="breatherBar" class="hidden"><span id="breatherNext"></span><b id="breatherTime"></b></div>
+  <div id="missileWarn" class="hidden">▲ INCOMING MISSILE ▲</div>
   <div id="feed"></div>
+  <div id="dmgArc"></div>
   <div id="hitmark"></div>
   <canvas id="minimap" width="200" height="200"></canvas>
   <div id="zoneName"></div>
   <div id="crosshair"></div>
+  <div id="edgeArrows"></div>
+  <div id="flipPrompt" class="hidden">PRESS <b>R</b> TO FLIP / RESET</div>
   <div id="toasts"></div>
   <div id="bl" class="panel">
     <div class="pname">REAPER <small>// PLAYER</small></div>
@@ -39,6 +45,8 @@
     <div class="weap"><span class="key">E</span><span class="wname">HOMING MISSILE</span><span id="msCount" class="count orange">6</span></div>
     <div id="msPips"></div>
     <div class="weap special"><span class="key">Q</span><span class="wname" id="spName">MINES</span><span id="spCount" class="count red">0</span></div>
+    <div id="spBar"><div id="spBarFill"></div></div>
+    <div id="spTray"></div>
     <div class="hintline" id="spHint">TAB swaps special · R resets car</div>
   </div>
   <div id="bigText"></div>
@@ -104,17 +112,21 @@
   <div class="logo small"><span>PAUSED</span></div>
   <button id="resumeBtn" class="btn">RESUME</button>
   <button id="restartBtn2" class="btn ghost">RESTART</button>
+  <div class="menuRow"><button id="pauseDriverBtn" class="btn ghost small">CHANGE DRIVER</button><button id="pauseTitleBtn" class="btn ghost small">TITLE</button></div>
   <div class="qrow vrow">MUSIC <input type="range" id="musVol" min="0" max="100" value="70"> SFX <input type="range" id="sfxVol" min="0" max="100" value="100"> <label><input type="checkbox" id="muteChk"> mute</label></div>
   <div class="qrow">GRAPHICS <button class="qbtn" data-q="low">LOW</button><button class="qbtn" data-q="medium">MED</button><button class="qbtn" data-q="high">HIGH</button> <label><input type="checkbox" id="autoQ" checked> auto</label></div>
 </div>
 
 <div id="over" class="screen hidden">
   <div id="overTitle" class="logo"><span>VICTORY</span></div>
+  <div id="overRank"></div>
   <div id="overStats" class="tag"></div>
+  <div id="overGrid"></div>
   <button id="restartBtn" class="btn">PLAY AGAIN</button>
+  <div class="menuRow"><button id="overDriverBtn" class="btn ghost small">CHANGE DRIVER</button><button id="overTitleBtn" class="btn ghost small">TITLE</button></div>
   <div class="hint">Press <b>R</b> or <b>Enter</b></div>
 </div>
 
-<script type="module" src="src/main.js?v=9"></script>
+<script type="module" src="src/main.js?v=12"></script>
 </body>
 </html>
