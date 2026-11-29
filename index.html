@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05060a">
 <title>SCRAPYARD 9 — Car Combat</title>
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -111,6 +111,7 @@
 <div id="lbModal" class="screen hidden">
   <div class="logo small"><span>LEADERBOARD</span><b>TOP 10</b></div>
   <div class="tag">SCRAPYARD 9 // 3-LETTER ARCADE RECORDS</div>
+  <div id="lbModalStatus" class="lbStatus hidden">OFFLINE — local scores</div>
   <div id="lbModalList" class="lbTable"></div>
   <div class="menuRow"><button id="lbCloseBtn" class="btn small">BACK</button></div>
 </div>
@@ -134,6 +135,7 @@
     </div>
     <div class="overCol">
       <div class="lbTitle">TOP 10 LEADERBOARD</div>
+      <div id="overStatus" class="lbStatus hidden">OFFLINE — local scores</div>
       <div id="overBoard" class="lbTable compact"></div>
     </div>
   </div>
@@ -143,6 +145,6 @@
 
 <div id="lbToast" class="hidden"></div>
 
-<script type="module" src="src/main.js?v=14"></script>
+<script type="module" src="src/main.js?v=15"></script>
 </body>
 </html>

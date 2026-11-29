@@ -295,6 +295,10 @@ body.touch .menuRow { gap: 8px; }
 #overLayout #overGrid { width: 100%; }
 
 .lbTitle { font-family: 'Russo One'; font-size: 14px; letter-spacing: 3px; color: #ffcf7a; text-shadow: 0 0 10px rgba(255,140,40,.55); border-bottom: 1px solid rgba(255,140,40,.4); padding-bottom: 4px; }
+.lbStatus { font-family: 'Rajdhani', sans-serif; font-size: 12px; letter-spacing: 1.5px; text-align: center; color: #ffb86a; text-transform: uppercase; padding: 2px 8px; }
+.lbStatus.off { color: #ffb86a; }
+.lbStatus.live { color: #7dffb8; }
+body.touch .lbStatus { font-size: 11px; }
 .lbTable { width: min(680px, 92vw); display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
 .lbTable.compact { width: 100%; gap: 3px; }
 
