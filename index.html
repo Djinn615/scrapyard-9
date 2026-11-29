@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05060a">
 <title>SCRAPYARD 9 — Car Combat</title>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -127,10 +127,10 @@
 <div id="over" class="screen hidden">
   <div class="overHead"><div id="overTitle" class="logo"><span>VICTORY</span></div><div id="overRank"></div></div>
   <div id="overStats" class="tag"></div>
+  <div id="overEntry" class="hidden"></div>
   <div id="overLayout">
     <div class="overCol">
       <div id="overGrid"></div>
-      <div id="overEntry" class="hidden"></div>
     </div>
     <div class="overCol">
       <div class="lbTitle">TOP 10 LEADERBOARD</div>
@@ -138,11 +138,11 @@
     </div>
   </div>
   <div class="menuRow"><button id="restartBtn" class="btn">PLAY AGAIN</button><button id="overDriverBtn" class="btn ghost small">CHANGE DRIVER</button><button id="overTitleBtn" class="btn ghost small">TITLE</button></div>
-  <div class="hint">Enter 3-letter tag to save · <b>R</b> or <b>Enter</b> to play again</div>
+  <div id="overHint" class="hint">Enter 3-letter tag to save · <b>R</b> or <b>Enter</b> to play again</div>
 </div>
 
 <div id="lbToast" class="hidden"></div>
 
-<script type="module" src="src/main.js?v=13"></script>
+<script type="module" src="src/main.js?v=14"></script>
 </body>
 </html>
