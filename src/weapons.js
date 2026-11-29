@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as T from './textures.js?v=9';
+import * as T from './textures.js?v=12';
 
 const BULLET_SPEED = 170;
 
@@ -63,7 +63,7 @@ export class Weapons {
       const d = car.center(this._c).distanceTo(c);
       if (d > 6.5) continue;
       const k = car === victim ? 1 : Math.max(0, 1 - d / 6.5);
-      if (car.alive) car.damage((car === victim ? 34 : 24 * k), m.owner, this._b.copy(car.pos).setY(car.pos.y + 0.2), 0.3 * k);
+      if (car.alive) car.damage((car === victim ? 34 : 24 * k), m.owner, this._b.copy(car.pos).setY(car.pos.y + 0.2), 0.3 * k, m.seek ? 'special' : 'mine');
       const push = this._d.copy(car.pos).sub(c); push.y = 0; if (push.lengthSq() < 0.01) push.set(Math.random() - 0.5, 0, Math.random() - 0.5); push.normalize();
       car.vel.addScaledVector(push, 5 * k / car.stats.mass);
       // big pop from underneath: mines are what flip cars
@@ -93,7 +93,7 @@ export class Weapons {
       to.divideScalar(d);
       if (to.dot(dir) < 0.92 && d > 3) continue;
       if (!g.world.segmentClear(p, cc, 2)) continue;
-      c.damage(30 * dt, car, Math.random() < 0.05 ? cc : null, 0.05);
+      c.damage(30 * dt, car, Math.random() < 0.05 ? cc : null, 0.05, 'flame');
       c.burning = Math.max(c.burning, 2.5); c.burnBy = car;
     }
   }
@@ -102,13 +102,14 @@ export class Weapons {
   scythe(car) {
     const g = this.game, c0 = car.center(this._a).clone(), R = 10;
     for (let i = 0; i < 28; i++) { const a = i / 28 * Math.PI * 2; g.fx.add.spawn(c0.x, c0.y, c0.z, Math.sin(a) * 26, 1, Math.cos(a) * 26, 0.35, 0.6, 1.6, [5, 4.6, 4.2, 1], [1.5, 0.2, 0.2, 0], 2, 0); }
+    g.fx.scytheRing?.(c0, R, car.color);
     g.fx.sparks(c0, 30); g.fx.flash(c0, 3, 0xffe0e0, 0.25); g.audio.play('crash', car.isPlayer ? 1 : g.volAt(c0)); g.audio.play('turbo', car.isPlayer ? 0.6 : g.volAt(c0) * 0.5);
     g.props?.blastProps(c0, R * 0.7, car);
     for (const c of g.cars) {
       if (c === car || !c.alive) continue;
       const cc = c.center(this._c), d = cc.distanceTo(c0); if (d > R) continue;
       const k = 1 - d / R * 0.6;
-      c.damage(48 * k, car, cc, 0.3);
+      c.damage(48 * k, car, cc, 0.3, 'special');
       const push = this._d.copy(cc).sub(c0); push.y = 0; if (push.lengthSq() < 1e-4) push.set(1, 0, 0); push.normalize();
       c.vel.addScaledVector(push, 14 * k / c.stats.mass); c.launch(7 * k / Math.sqrt(c.stats.mass), 5 * k / c.stats.mass, this._b.set(push.z, 0, -push.x));
     }
@@ -128,7 +129,14 @@ export class Weapons {
     let tx, tz; if (target) { const d0 = Math.hypot(target.pos.x - p.x, target.pos.z - p.z), T0 = 1.4 + d0 / 60; tx = target.pos.x + target.vel.x * T0 * 0.8; tz = target.pos.z + target.vel.z * T0 * 0.8; } else { tx = p.x + f.x * 45; tz = p.z + f.z * 45; }
     const dx = tx - p.x, dz = tz - p.z, d = Math.max(8, Math.min(110, Math.hypot(dx, dz))), T = 1.4 + d / 60, G = 22;
     const v = new THREE.Vector3(dx / Math.hypot(dx, dz || 1e-3) * d / T, G * T / 2, dz / Math.hypot(dx, dz || 1e-3) * d / T);
-    const m = { p: p.clone(), v, dir: v.clone().normalize(), speed: 0, life: T + 3, owner, target, dmg: 70, mesh, age: 0, sup: false, lob: true, G, R: 11 };
+    // Glowing ground target ring at predicted impact spot
+    this._mortarRingGeo ||= (() => { const g = new THREE.RingGeometry(4.2, 5.2, 32); g.rotateX(-Math.PI / 2); return g; })();
+    const ringMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.9, 1.1), transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const ring = new THREE.Mesh(this._mortarRingGeo, ringMat);
+    const fy = this.game.world.floorAt(tx, tz, 40);
+    ring.position.set(tx, fy + 0.08, tz); ring.userData.noShadow = true; ring.renderOrder = 3;
+    this.game.scene.add(ring);
+    const m = { p: p.clone(), v, dir: v.clone().normalize(), speed: 0, life: T + 3, owner, target, dmg: 70, mesh, ring, age: 0, sup: false, lob: true, G, R: 11 };
     this.missiles.push(m);
   }
   missile(p, dir, owner, target, dmg, sup = false) {
@@ -176,7 +184,7 @@ export class Weapons {
       if (hitT <= 1) {
         const hp = this._d.copy(a).lerp(e, hitT);
         if (hitCar) {
-          if (hitCar.alive) hitCar.damage(b.dmg, b.owner, hp, Math.random() < 0.12 ? 0.06 : 0);
+          if (hitCar.alive) hitCar.damage(b.dmg, b.owner, hp, Math.random() < 0.12 ? 0.06 : 0, 'mg');
           g.fx.sparks(hp, 5, b.owner.isPlayer ? [5, 3.5, 1.4, 1] : [5, 1, 0.6, 1]);
           if (b.owner.isPlayer || hitCar.isPlayer) g.audio.play('hit', 0.7);
         } else g.fx.dust(hp);
@@ -222,7 +230,10 @@ export class Weapons {
         m.v.y -= m.G * dt;
         if (m.target && m.v.y < 0) { // gentle terminal guidance on the way down
           const tl = Math.max(0.3, (m.p.y - m.target.pos.y) / Math.max(4, -m.v.y)), wx = (m.target.pos.x - m.p.x) / tl, wz = (m.target.pos.z - m.p.z) / tl;
-          m.v.x += (wx - m.v.x) * Math.min(1, dt * 2.5); m.v.z += (wz - m.v.z) * Math.min(1, dt * 2.5); }
+          m.v.x += (wx - m.v.x) * Math.min(1, dt * 2.5); m.v.z += (wz - m.v.z) * Math.min(1, dt * 2.5);
+          if (m.ring) { m.ring.position.x += (m.target.pos.x - m.ring.position.x) * Math.min(1, dt * 3); m.ring.position.z += (m.target.pos.z - m.ring.position.z) * Math.min(1, dt * 3); }
+        }
+        if (m.ring) { const pulse = 0.88 + Math.sin(m.age * 16) * 0.14; m.ring.scale.setScalar(pulse); }
         m.p.addScaledVector(m.v, dt); m.dir.copy(m.v).normalize();
         m.mesh.position.copy(m.p); m.mesh.lookAt(this._b.copy(m.p).add(m.dir)); g.fx.trail(this._b.copy(m.p).addScaledVector(m.dir, -1.2), m.dir);
         let hit = null; for (const c of cars) { if (c !== m.owner && c.alive && c.center(this._c).distanceTo(m.p) < c.radius + 1) { hit = c; break; } }
@@ -253,30 +264,42 @@ export class Weapons {
     }
   }
 
-  findTarget(p, dir, owner, minDot, range) {
-    let best = null, bs = -Infinity;
+  findTargetInfo(p, dir, owner, minDot, range) {
+    const W = this.game.world;
+    const from = this._a.set(p.x, p.y + 1.2, p.z);
+    const fdir = this._b.set(dir.x, 0, dir.z).normalize();
+    let bestClear = null, bsClear = -Infinity, dotClear = 0;
+    let bestBlk = null, bsBlk = -Infinity, dotBlk = 0;
     for (const c of this.game.cars) {
       if (c === owner || !c.alive || c.ghostT > 0) continue;
       const d = this._d.copy(c.pos).sub(p); d.y = 0;
       const dist = d.length(); if (dist > range || dist < 2) continue;
       d.divideScalar(dist);
-      const dd = this._c.set(dir.x, 0, dir.z).normalize().dot(d);
+      const dd = fdir.dot(d);
       if (dd < minDot) continue;
       const score = dd * 2 - dist / range;
-      if (score > bs) { bs = score; best = c; }
+      const clear = W.segmentClear(from, c.center(this._c), 2.5);
+      if (clear) { if (score > bsClear) { bsClear = score; bestClear = c; dotClear = dd; } }
+      else { if (score > bsBlk) { bsBlk = score; bestBlk = c; dotBlk = dd; } }
     }
-    return best;
+    if (bestClear) return { target: bestClear, blocked: false, dot: dotClear };
+    return { target: bestBlk, blocked: !!bestBlk, dot: dotBlk };
+  }
+  findTarget(p, dir, owner, minDot, range) {
+    return this.findTargetInfo(p, dir, owner, minDot, range).target;
   }
 
   explode(m, hitCar) {
     const g = this.game;
     m.mesh.visible = false; g.scene.remove(m.mesh); if (!m.sup) this.pool.push(m.mesh);
+    if (m.ring) { g.scene.remove(m.ring); m.ring.material.dispose(); m.ring = null; }
     if (m.lob) { g.fx.explosion(m.p, 1.6, g.camera.position); g.audio.play('boom', Math.min(1, g.volAt(m.p) * 1.6)); }
     else if (m.sup) { g.fx.explosion(m.p, 2.0, g.camera.position); g.fx.explosion(this._a.copy(m.p).add(this._b.set(2, 1.5, -2)), 1.2, g.camera.position); g.audio.play('boom', Math.min(1, g.volAt(m.p) * 2)); }
     else if (hitCar) g.fx.explosion(m.p, 0.75, g.camera.position); else g.fx.smallBoom(m.p);
     if (!m.sup) g.audio.play(hitCar ? 'boom' : 'smallboom', g.volAt(m.p) * (hitCar ? 0.7 : 1));
     g.props?.blastProps(m.p, m.R ? m.R * 0.8 : m.sup ? 14 : 4.5, m.owner);
     const R = m.R || (m.sup ? 16 : 7);
+    const src = m.lob ? 'special' : 'missile';
     for (const c of g.cars) {
       const cc = c.center(this._c);
       const d = cc.distanceTo(m.p);
@@ -284,7 +307,7 @@ export class Weapons {
       const k = c === hitCar ? 1 : Math.max(0, 1 - d / R);
       let dmg = c === hitCar ? m.dmg : m.dmg * (m.sup || m.lob ? 0.7 : 0.55) * k;
       if (c === m.owner) dmg *= 0.3;
-      if (c.alive) c.damage(dmg, m.owner, m.p, c === hitCar ? 0.28 : 0.12 * k);
+      if (c.alive) c.damage(dmg, m.owner, m.p, c === hitCar ? 0.28 : 0.12 * k, src);
       const push = this._d.copy(cc).sub(m.p); push.y = 0;
       if (push.lengthSq() < 1e-4) push.copy(m.dir); push.y = 0; push.normalize();
       const sm = m.sup ? 2 : m.lob ? 1.5 : 1;
@@ -297,7 +320,10 @@ export class Weapons {
 
   reset() {
     this.bullets.length = 0; this.tracers.count = 0;
-    for (const m of this.missiles) { m.mesh.visible = false; this.game.scene.remove(m.mesh); this.pool.push(m.mesh); }
+    for (const m of this.missiles) {
+      m.mesh.visible = false; this.game.scene.remove(m.mesh); this.pool.push(m.mesh);
+      if (m.ring) { this.game.scene.remove(m.ring); m.ring.material.dispose(); m.ring = null; }
+    }
     this.missiles.length = 0;
     for (const m of this.mines) { m.mesh.visible = false; this.game.scene.remove(m.mesh); this.minePool.push(m.mesh); }
     this.mines.length = 0;
@@ -309,7 +335,7 @@ export class Pickups {
     this.game = game; this.items = [];
     const cols = { health: 0x2bff88, missile: 0xff8a1f, ammo: 0xffd22b, turbo: 0x33c8ff, mine: 0xff3a5a, flame: 0xff6a00, super: 0xc49bff };
     this.cols = cols;
-    const mats = {}, beamTex = T.radial('rgba(255,255,255,1)', 'rgba(255,255,255,0)');
+    const mats = {};
     const crateG = new RoundedBoxGeometry(1.4, 1.4, 1.4, 3, 0.18);
     const beamG = new THREE.CylinderGeometry(0.9, 0.9, 9, 20, 1, true); beamG.translate(0, 4.5, 0);
     const ringG = new THREE.RingGeometry(1.2, 1.6, 40); ringG.rotateX(-Math.PI / 2);
@@ -324,7 +350,7 @@ export class Pickups {
     // beams + rings for every pickup are two instanced draws in total (phone draw-call budget)
     const N = game.world.pickupSpots.length;
     const inst = (geo, opacity) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), N); m.frustumCulled = false; game.scene.add(m); return m; };
-    this.beams = inst(beamG, 0.045); this.rings = inst(ringG, 0.9); // v7.2: dimmer pickup light shafts
+    this.beams = inst(beamG, 0.045); this.rings = inst(ringG, 0.9);
     this._m4 = new THREE.Matrix4(); this._s3 = new THREE.Vector3(); this._p3 = new THREE.Vector3(); this._q4 = new THREE.Quaternion();
     game.world.pickupSpots.forEach((s, i) => {
       const grp = new THREE.Group(); grp.position.set(s.x, s.y, s.z);
@@ -335,6 +361,16 @@ export class Pickups {
       this.items.push({ ...s, grp, crate, active: true, timer: 0, phase: Math.random() * 6, idx: i });
     });
     this.beams.instanceColor.needsUpdate = this.rings.instanceColor.needsUpdate = true;
+  }
+  canApply(it, c) {
+    const s = c.stats;
+    if (it.type === 'health') return c.hp < s.hp;
+    if (it.type === 'missile') return c.isPlayer && c.missiles < 14;
+    if (it.type === 'ammo') return c.isPlayer && c.mg < 500;
+    if (it.type === 'mine') return c.mines < 9;
+    if (it.type === 'flame') return c.fuel < 100;
+    if (it.type === 'super') return c.supers < 2;
+    return c.turbo <= 0.95;
   }
   setInst(it, scale, near) {
     const p = this._p3.set(it.x, it.y, it.z);
@@ -347,7 +383,7 @@ export class Pickups {
     for (const it of this.items) {
       if (!it.active) {
         it.timer -= dt; this.setInst(it, 0, false);
-        if (it.timer <= 0) { it.active = true; it.grp.visible = true; it.grp.scale.setScalar(0.01); }
+        if (it.timer <= 0) { it.active = true; it.grp.position.set(it.x, it.y, it.z); it.grp.visible = true; it.grp.scale.setScalar(0.01); }
         continue;
       }
       if (it.grp.scale.x < 1) it.grp.scale.setScalar(Math.min(1, it.grp.scale.x + dt * 3));
@@ -357,9 +393,22 @@ export class Pickups {
       this.setInst(it, d2 < far * far * 0.6 ? it.grp.scale.x : 0, near);
       it.crate.rotation.y = t * 1.5 + it.phase; it.crate.position.y = 1.4 + Math.sin(t * 2.5 + it.phase) * 0.2;
       if (g.state !== 'play') continue;
+      // Gentle magnetic visual pull toward player within 6.5 m when eligible
+      const P = g.player;
+      if (P?.alive && Math.abs(P.pos.y - it.y) < 2.6 && this.canApply(it, P)) {
+        const pd = Math.hypot(P.pos.x - it.x, P.pos.z - it.z);
+        if (pd < 6.5) {
+          const pull = Math.min(1, dt * 10);
+          it.grp.position.x += (P.pos.x - it.grp.position.x) * pull;
+          it.grp.position.z += (P.pos.z - it.grp.position.z) * pull;
+        } else {
+          it.grp.position.x += (it.x - it.grp.position.x) * Math.min(1, dt * 6);
+          it.grp.position.z += (it.z - it.grp.position.z) * Math.min(1, dt * 6);
+        }
+      }
       for (const c of g.cars) {
         if (!c.alive) continue;
-        if (Math.hypot(c.pos.x - it.x, c.pos.z - it.z) > 2.8 || Math.abs(c.pos.y - it.y) > 2.5) continue;
+        if (Math.hypot(c.pos.x - it.x, c.pos.z - it.z) > 3.6 || Math.abs(c.pos.y - it.y) > 2.6) continue;
         if (this.apply(it, c)) break;
       }
     }
@@ -367,19 +416,20 @@ export class Pickups {
   apply(it, c) {
     const g = this.game, s = c.stats;
     let msg = '';
+    const shouldSwitch = () => (c.special === 'drv' && c.spCharge < 1) || (c.special !== 'drv' && !c.hasSpecial(c.special));
     if (it.type === 'health') { if (c.hp >= s.hp) return false; const a = Math.min(50, s.hp - c.hp); c.hp += a; msg = `+${Math.round(a)} ARMOR`; }
-    else if (it.type === 'missile') { if (c.isPlayer) { if (c.missiles >= 14) return false; c.missiles = Math.min(14, c.missiles + 4); } msg = '+4 HOMING MISSILES'; }
-    else if (it.type === 'ammo') { if (c.isPlayer) { if (c.mg >= 500) return false; c.mg = Math.min(500, c.mg + 150); } msg = '+150 MG ROUNDS'; }
-    else if (it.type === 'mine') { if (c.mines >= 9) return false; c.mines = Math.min(9, c.mines + 3); c.special = 'mine'; msg = '+3 MINES'; }
-    else if (it.type === 'flame') { if (c.fuel >= 100) return false; c.fuel = 100; c.special = 'flame'; msg = 'FLAMETHROWER'; }
+    else if (it.type === 'missile') { if (!c.isPlayer || c.missiles >= 14) return false; c.missiles = Math.min(14, c.missiles + 4); msg = '+4 HOMING MISSILES'; }
+    else if (it.type === 'ammo') { if (!c.isPlayer || c.mg >= 500) return false; c.mg = Math.min(500, c.mg + 150); msg = '+150 MG ROUNDS'; }
+    else if (it.type === 'mine') { if (c.mines >= 9) return false; c.mines = Math.min(9, c.mines + 3); if (!c.isPlayer || shouldSwitch()) c.special = 'mine'; msg = '+3 MINES'; }
+    else if (it.type === 'flame') { if (c.fuel >= 100) return false; c.fuel = 100; if (!c.isPlayer || shouldSwitch()) c.special = 'flame'; msg = 'FLAMETHROWER'; }
     else if (it.type === 'super') { if (c.supers >= 2) return false; c.supers++; c.special = 'super'; msg = 'SKYFALL SUPER MISSILE!'; }
     else { if (c.turbo > 0.95) return false; c.turbo = 1; msg = 'TURBO REFILLED'; }
-    it.active = false; it.grp.visible = false; it.timer = it.type === 'super' ? 75 : 16;
+    it.active = false; it.grp.visible = false; it.grp.position.set(it.x, it.y, it.z); it.timer = it.type === 'super' ? 75 : 16;
     if (it.type === 'super' && !c.isPlayer) g.hud.feed(`<b style="color:${c.color}">${c.name}</b> grabbed a <b style="color:#c49bff">SKYFALL</b>`);
     const col = new THREE.Color(this.cols[it.type]);
     g.fx.pickupBurst(new THREE.Vector3(it.x, it.y + 1.4, it.z), [col.r * 4, col.g * 4, col.b * 4, 1]);
     if (c.isPlayer) { g.audio.play('pickup'); g.hud.toast(msg, '#' + col.getHexString()); }
     return true;
   }
-  reset() { for (const it of this.items) { it.active = true; it.grp.visible = true; it.grp.scale.setScalar(1); it.timer = 0; } }
+  reset() { for (const it of this.items) { it.active = true; it.grp.position.set(it.x, it.y, it.z); it.grp.visible = true; it.grp.scale.setScalar(1); it.timer = 0; } }
 }

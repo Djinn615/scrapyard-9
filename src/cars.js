@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=9';
-import { CLASSES } from './classes.js?v=9';
+import * as T from './textures.js?v=12';
+import { CLASSES } from './classes.js?v=12';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },
@@ -16,8 +16,53 @@ const AUTOPILOT = { sight: 220, aimCone: 0.3, aimDot: 0.95, spread: 0.03, mgRang
 const NEUTRAL = { throttle: 0, steer: 0, mg: false, missile: false, special: false, turbo: false, handbrake: false };
 const wrap = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 const UP = new THREE.Vector3(0, 1, 0);
-let glowTex;
+let glowTex, aoTex, aiBeamTex;
 const _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _w = new THREE.Vector3(), _ax = new THREE.Vector3();
+const _flashCol = new THREE.Color(1.0, 0.58, 0.25);
+
+function getContactShadowTex() {
+  if (aoTex) return aoTex;
+  if (typeof T.contactShadowTex === 'function') return (aoTex = T.contactShadowTex());
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 10, 64, 64, 60);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0.75)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  return (aoTex = new THREE.CanvasTexture(c));
+}
+function getHeadConeTex() {
+  if (aiBeamTex) return aiBeamTex;
+  const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 0, 2, 32, 0, 128);
+  g.addColorStop(0, 'rgba(255,240,215,0.65)');
+  g.addColorStop(0.5, 'rgba(255,225,180,0.2)');
+  g.addColorStop(1, 'rgba(255,220,170,0)');
+  x.fillStyle = g; x.beginPath(); x.moveTo(24, 0); x.lineTo(40, 0); x.lineTo(64, 128); x.lineTo(0, 128); x.fill();
+  aiBeamTex = new THREE.CanvasTexture(c); aiBeamTex.colorSpace = THREE.SRGBColorSpace;
+  return aiBeamTex;
+}
+function noShadow(o) { o.castShadow = false; o.userData.noShadow = true; return o; }
+function addLightGlare(g, xOff, yHead, zHead, yTail, zTail, headCol = [1.5, 1.38, 1.15]) {
+  const tex = (glowTex ||= T.softDot());
+  const lightSprites = [], brakeSprites = [];
+  for (const sx of [-1, 1]) {
+    const hs = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(...headCol), opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    hs.position.set(sx * xOff, yHead, zHead); hs.scale.set(0.76, 0.52, 1); noShadow(hs); g.add(hs); lightSprites.push(hs);
+    const ts = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: new THREE.Color(1.85, 0.14, 0.08), opacity: 0.45, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    ts.position.set(sx * xOff, yTail, zTail); ts.scale.set(0.58, 0.4, 1); noShadow(ts); g.add(ts); brakeSprites.push(ts);
+  }
+  return { lightSprites, brakeSprites };
+}
+function ensureBrakeLenses(g, brakeMats, extra, xOff, y, z) {
+  if (brakeMats.length) return;
+  const mat = new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: new THREE.Color(1, 0.06, 0.04), emissiveIntensity: 1.2, roughness: 0.25, metalness: 0.1 });
+  const geo = new THREE.BoxGeometry(0.32, 0.09, 0.04);
+  for (const sx of [-1, 1]) noShadow(mesh(geo, mat, sx * xOff, y, z, g));
+  brakeMats.push(mat); extra.push(mat);
+}
 
 function mesh(geo, mat, x, y, z, parent) {
   const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
@@ -68,16 +113,22 @@ export function buildPlayerModel(tpl, trim = 'scythe') {
   };
   const P = prepModel(tpl, 4.7, null, flip);
   const g = P.root, box = P.box;
+  const brakeMats = [];
   for (let i = 0; i < P.mats.length; i++) {
-    const mt = P.mats[i];
+    let mt = P.mats[i];
     if (/glass/i.test(mt.name)) {
-      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0c1016, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.55, clearcoat: 1 });
-      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng;
+      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0c1016, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.55, clearcoat: 1, envMapIntensity: 1.05 });
+      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng; mt = ng;
     } else if (/headlight/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 1, 0.92); mt.emissiveIntensity = 3; }
-    else if (/brakelight|signal/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.05, 0.03); mt.emissiveIntensity = 2.5; }
+    else if (/brakelight|signal/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.05, 0.03); mt.emissiveIntensity = 1.2; brakeMats.push(mt); }
     if (mt.transmission) mt.transmission = 0;
+    if ('envMapIntensity' in mt) mt.envMapIntensity = 1.05;
   }
-  g.traverse(o => { if (o.isMesh && /paint/i.test(o.material.name)) P.dentMeshes.push(o); });
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    if (/^(dec_|interior|leather|underglow)/i.test(o.material.name)) noShadow(o);
+    if (/paint/i.test(o.material.name)) P.dentMeshes.push(o);
+  });
   // wheel pivots (spin about car X, steer about car Y)
   const wheels = [];
   const wheelNodes = [];
@@ -90,42 +141,50 @@ export function buildPlayerModel(tpl, trim = 'scythe') {
     wheels.push({ pivot, spin, front: /Front/.test(wn.name), r: 0.38 });
   }
   const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z;
-  const black = new THREE.MeshStandardMaterial({ color: 0x16171b, metalness: 0.8, roughness: 0.35 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x16171b, metalness: 0.8, roughness: 0.35, envMapIntensity: 1.05 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12, envMapIntensity: 1.05 });
   const glowO = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.2) });
   const muzzles = [];
   gunParts(g, muzzles, [-0.62, 0.62], H * 0.72, Z1 - 1.75, black);
   // rear-deck missile pod
   mesh(new RoundedBoxGeometry(0.95, 0.34, 0.85, 2, 0.06), black, 0, H * 0.82, Z0 + 1.05, g);
   const tube = new THREE.CylinderGeometry(0.1, 0.1, 0.04, 12); tube.rotateX(Math.PI / 2);
-  for (const sx of [-0.23, 0.23]) for (const sy of [-0.07, 0.07]) mesh(tube, glowO, sx, H * 0.82 + sy, Z0 + 1.48, g).castShadow = false;
+  for (const sx of [-0.23, 0.23]) for (const sy of [-0.07, 0.07]) noShadow(mesh(tube, glowO, sx, H * 0.82 + sy, Z0 + 1.48, g));
   // ram spikes
   const spike = new THREE.ConeGeometry(0.08, 0.5, 8); spike.rotateX(Math.PI / 2);
   for (let i = -2; i <= 2; i++) mesh(spike, chrome, i * 0.36, 0.42, Z1 + 0.12, g);
-  const extra = [black, chrome]; if (trim) addTrim(g, trim, box, extra); const detail = mergeStatic(g);
+  const extra = [black, chrome];
+  ensureBrakeLenses(g, brakeMats, extra, 0.68, H * 0.54, Z0 - 0.01);
+  if (trim) addTrim(g, trim, box, extra);
+  const detail = mergeStatic(g);
+  const { lightSprites, brakeSprites } = addLightGlare(g, 0.72, H * 0.48, Z1 + 0.08, H * 0.54, Z0 - 0.08);
   return {
     group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, H * 0.82, Z0 + 1.6), flameMuzzle: new THREE.Vector3(0, 0.55, Z1 + 0.3), detail,
-    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: 1.15, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, brakeMats, lightSprites, brakeSprites,
+    halfW: 1.15, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
   };
 }
 
 function buildProceduralPlayer() {
   const g = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color: 0x9c1014, metalness: 0.55, roughness: 0.32, clearcoat: 1 });
-  const black = new THREE.MeshStandardMaterial({ color: 0x17181c, metalness: 0.75, roughness: 0.38 });
+  const paint = new THREE.MeshPhysicalMaterial({ color: 0x9c1014, metalness: 0.55, roughness: 0.32, clearcoat: 1, envMapIntensity: 1.05 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x17181c, metalness: 0.75, roughness: 0.38, envMapIntensity: 1.05 });
   const body = mesh(new RoundedBoxGeometry(2.1, 0.62, 4.6, 3, 0.2), paint, 0, 0.68, 0, g);
   mesh(new RoundedBoxGeometry(1.7, 0.56, 2.0, 3, 0.18), black, 0, 1.2, -0.35, g);
   const muzzles = []; gunParts(g, muzzles, [-0.72, 0.72], 1.08, 1.3, black);
-  return { group: g, wheels: [], muzzles, missileMuzzle: new THREE.Vector3(0, 1.6, 0.2), flameMuzzle: new THREE.Vector3(0, 0.6, 2.6), mats: [paint, black], dentMeshes: [body], halfW: 1.05, halfH: 0.75, halfL: 2.3, height: 1.5 };
+  const brakeMats = [], extra = [];
+  ensureBrakeLenses(g, brakeMats, extra, 0.66, 0.72, -2.31);
+  const { lightSprites, brakeSprites } = addLightGlare(g, 0.68, 0.68, 2.35, 0.72, -2.35);
+  return { group: g, wheels: [], muzzles, missileMuzzle: new THREE.Vector3(0, 1.6, 0.2), flameMuzzle: new THREE.Vector3(0, 0.6, 2.6), mats: [paint, black, ...extra], dentMeshes: [body], brakeMats, lightSprites, brakeSprites, halfW: 1.05, halfH: 0.75, halfL: 2.3, height: 1.5 };
 }
 
 export function buildEnemyModel(gltfScene, kind, tint, len) {
   const P = prepModel(gltfScene, len || (kind === 'truck' ? 6.0 : 4.7), tint);
   const root = P.root, box = P.box;
-  P.mats.forEach(m => (m.envMapIntensity = 1.2));
+  P.mats.forEach(m => (m.envMapIntensity = 1.05));
   root.traverse(o => { if (o.isMesh) P.dentMeshes.push(o); });
   const H = box.max.y - box.min.y, L = box.max.z - box.min.z, W = box.max.x - box.min.x;
-  const black = new THREE.MeshStandardMaterial({ color: 0x1b1c20, metalness: 0.8, roughness: 0.35 });
+  const black = new THREE.MeshStandardMaterial({ color: 0x1b1c20, metalness: 0.8, roughness: 0.35, envMapIntensity: 1.05 });
   const turret = new THREE.Group();
   turret.position.set(0, kind === 'truck' ? H - 0.02 : H * 0.84, kind === 'truck' ? -0.4 : -0.75);
   root.add(turret);
@@ -138,12 +197,15 @@ export function buildEnemyModel(gltfScene, kind, tint, len) {
   if (kind === 'police') {
     for (const [sx, col] of [[-0.32, [0.4, 0.8, 6]], [0.32, [6, 0.4, 0.4]]]) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex ||= T.softDot(), color: new THREE.Color(...col), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
-      s.position.set(sx, H - 0.08, 0.05); s.scale.setScalar(0.9); root.add(s); flashers.push(s);
+      s.position.set(sx, H - 0.08, 0.05); s.scale.setScalar(0.9); noShadow(s); root.add(s); flashers.push(s);
     }
   }
+  const brakeMats = [], extra = [black];
+  ensureBrakeLenses(root, brakeMats, extra, W * 0.34, H * 0.42, box.min.z - 0.01);
+  const { lightSprites, brakeSprites } = addLightGlare(root, W * 0.34, H * 0.4, box.max.z + 0.08, H * 0.42, box.min.z - 0.08);
   return {
     group: root, wheels: [], muzzles, missileMuzzle: new THREE.Vector3(0, turret.position.y + 0.4, turret.position.z + 0.6),
-    flameMuzzle: new THREE.Vector3(0, 0.7, L / 2 + 0.3), mats: P.mats.concat([black]), dentMeshes: P.dentMeshes, flashers,
+    flameMuzzle: new THREE.Vector3(0, 0.7, L / 2 + 0.3), mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, flashers, brakeMats, lightSprites, brakeSprites,
     halfW: W / 2, halfH: H / 2, halfL: L / 2, height: H,
   };
 }
@@ -158,11 +220,11 @@ function mergeStatic(g, keep = new Set()) {
     const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
     for (const k of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(k)) geo.deleteAttribute(k);
     if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
-    const e = by.get(o.material) || { geos: [], shadow: false }; e.geos.push(geo); e.shadow ||= o.castShadow; by.set(o.material, e);
+    const e = by.get(o.material) || { geos: [], shadow: false }; e.geos.push(geo); e.shadow ||= (o.castShadow && !o.userData.noShadow); by.set(o.material, e);
     g.remove(o);
   }
   const out = [];
-  for (const [mat, e] of by) { const m = new THREE.Mesh(mergeGeometries(e.geos), mat); m.castShadow = e.shadow; m.receiveShadow = true; g.add(m); out.push(m); }
+  for (const [mat, e] of by) { const m = new THREE.Mesh(mergeGeometries(e.geos), mat); m.castShadow = e.shadow; if (!e.shadow) m.userData.noShadow = true; m.receiveShadow = true; g.add(m); out.push(m); }
   return out;
 }
 // ---- driver trims: attachments that give each driver a distinct silhouette ----
@@ -175,7 +237,7 @@ export function addTrim(g, trim, box, extraMats, S = null) {
   const rusty = new THREE.MeshStandardMaterial({ color: 0x5b3a26, metalness: 0.6, roughness: 0.7 });
   extraMats.push(black, chrome, bone, rusty);
   const det = []; const M = (geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => { const m = mesh(geo, mat, x, y, z, g); m.rotation.set(rx, ry, rz); det.push(m); return m; };
-  const G = (mat, ...a) => { const m = M(...[a[0], mat, ...a.slice(1)]); m.castShadow = false; return m; };
+  const G = (mat, ...a) => { const m = M(...[a[0], mat, ...a.slice(1)]); noShadow(m); return m; };
   const spike = new THREE.ConeGeometry(0.09, 0.42, 5); spike.rotateX(Math.PI / 2);
   const spikes = (n, y, z, w, mat = chrome) => { for (let i = 0; i < n; i++) M(spike, mat, -w / 2 + (w * i) / (n - 1), y, z + 0.2); };
   const glowBar = (mat, w, x, y, z) => G(mat, new THREE.BoxGeometry(w, 0.05, 0.05), x, y, z);
@@ -188,10 +250,10 @@ export function addTrim(g, trim, box, extraMats, S = null) {
     for (const sx of [-0.55, 0.55]) glowBar(red, 0.5, sx, 0.62, Z1 + 0.04);
     M(new THREE.ConeGeometry(0.12, 0.9, 6), chrome, 0, H + 0.25, Z0 + 1.2, -0.6, 0, 0);
   } else if (S) { // v6 trims for the Kenney bodies: everything is anchored to the body surface (raycast), smooth shapes, REAPER's palette
-    const gloss = new THREE.MeshPhysicalMaterial({ color: 0x101114, metalness: 0.7, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-    const iron = new THREE.MeshPhysicalMaterial({ color: 0x4a3426, metalness: 0.75, roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.4 });
-    const ivory = new THREE.MeshPhysicalMaterial({ color: 0xece4cf, metalness: 0.05, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 });
-    const steel = new THREE.MeshPhysicalMaterial({ color: 0xc4c8d0, metalness: 0.85, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2, side: THREE.DoubleSide }); // brushed steel: reads bright even in a dark env
+    const gloss = new THREE.MeshPhysicalMaterial({ color: 0x101114, metalness: 0.7, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.05 });
+    const iron = new THREE.MeshPhysicalMaterial({ color: 0x4a3426, metalness: 0.75, roughness: 0.5, clearcoat: 0.4, clearcoatRoughness: 0.4, envMapIntensity: 1.05 });
+    const ivory = new THREE.MeshPhysicalMaterial({ color: 0xece4cf, metalness: 0.05, roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2, envMapIntensity: 1.05 });
+    const steel = new THREE.MeshPhysicalMaterial({ color: 0xc4c8d0, metalness: 0.85, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.2, envMapIntensity: 1.05, side: THREE.DoubleSide }); // brushed steel: reads bright even in a dark env
     extraMats.push(gloss, iron, ivory);
     const W2 = X1, tube = (pts, r, mat, seg = 16) => M(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), seg, r, 6, false), mat, 0, 0, 0);
     const cap = (r, len, mat, x, y, z, rx = Math.PI / 2, ry = 0, rz = 0) => M(new THREE.CapsuleGeometry(r, len, 4, 10), mat, x, y, z, rx, ry, rz);
@@ -275,7 +337,7 @@ function paintTexture(src, hex) {
   const img = src.image; if (!img || !img.width) return src;
   const cv = document.createElement('canvas'); cv.width = img.width; cv.height = img.height;
   const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0);
-  const id = cx.getImageData(0, 0, cv.width, cv.height), a = id.data, tc = new THREE.Color(hex);
+  const id = cx.getImageData(0, 0, cv.width, cv.height), a = id.data, tc = new THREE.Color(hex).convertLinearToSRGB();
   for (let i = 0; i < a.length; i += 4) {
     const r = a[i] / 255, g = a[i + 1] / 255, b = a[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
     if (mx - mn < 0.28 || mx < 0.25) continue; // greys, blacks, glass
@@ -300,14 +362,29 @@ function surfacer(g, meshes) {
 // v6: Kenney bodies get REAPER-style finish: clearcoat paint, gloss, and real emissive head/tail lights fitted to the body
 export function buildDriverModel(tpl, d, len = 4.8, enemy = false) {
   const P = prepModel(tpl, len, null);
-  if (d.paintHex) for (const m of P.mats) if (m.map) m.map = paintTexture(m.map, d.paintHex);
   const g = P.root, box = P.box;
-  const swap = new Map();
-  P.mats = P.mats.map(m => { const n = new THREE.MeshPhysicalMaterial({ map: m.map, color: m.color, metalness: 0.35, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.5 }); swap.set(m, n); return n; });
-  g.traverse(o => { if (o.isMesh && swap.has(o.material)) o.material = swap.get(o.material); });
   const wheels = [], wheelNodes = [], bodyMeshes = [];
   g.traverse(o => { if (/^wheel-(front|back)-(left|right)/.test(o.name)) wheelNodes.push(o); });
-  g.traverse(o => { if (o.isMesh) { P.dentMeshes.push(o); let w = false; for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) w = true; if (!w) bodyMeshes.push(o); } });
+  const isWheel = o => { for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) return true; return false; };
+  const swapBody = new Map(), swapWheel = new Map(), newMats = [];
+  for (const m of P.mats) {
+    const baseTex = m.map || null;
+    const paintTex = d.paintHex && baseTex ? paintTexture(baseTex, d.paintHex) : baseTex;
+    const bodyMat = new THREE.MeshPhysicalMaterial({ map: paintTex, color: m.color, metalness: 0.35, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.12, envMapIntensity: 1.05 });
+    const tireMat = new THREE.MeshStandardMaterial({ map: baseTex, roughness: 0.86, metalness: 0.05, envMapIntensity: 0.8 });
+    swapBody.set(m, bodyMat); swapWheel.set(m, tireMat);
+    newMats.push(bodyMat, tireMat);
+  }
+  const usedMats = new Set();
+  g.traverse(o => {
+    if (!o.isMesh) return;
+    const w = isWheel(o);
+    if (w && swapWheel.has(o.material)) o.material = swapWheel.get(o.material);
+    else if (!w && swapBody.has(o.material)) o.material = swapBody.get(o.material);
+    usedMats.add(o.material);
+    if (!w) { P.dentMeshes.push(o); bodyMeshes.push(o); }
+  });
+  P.mats = [...usedMats];
   const S = surfacer(g, bodyMeshes);
   for (const wn of wheelNodes) {
     const wp = g.worldToLocal(wn.getWorldPosition(new THREE.Vector3()));
@@ -316,17 +393,22 @@ export function buildDriverModel(tpl, d, len = 4.8, enemy = false) {
     wheels.push({ pivot, spin, front: /front/.test(wn.name), r: 0.4 });
   }
   const H = box.max.y, Z1 = box.max.z, Z0 = box.min.z, W = box.max.x - box.min.x, X1 = box.max.x;
-  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12 });
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.05 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12, envMapIntensity: 1.05 });
   const glowO = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.2) });
-  const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.0, 2.6) }), tail = new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 0.12, 0.08) });
+  const head = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.0, 2.6) });
+  const tail = new THREE.MeshStandardMaterial({ color: 0x3a0505, emissive: new THREE.Color(1, 0.06, 0.04), emissiveIntensity: 1.2, roughness: 0.25, metalness: 0.1 });
+  const brakeMats = [tail];
   const extra = [black, chrome, glowO, head, tail];
   // lights: thin capsules sitting on the actual nose / tail surface
   const ly = H * 0.36;
+  let hz = Z1, tz = Z0;
   for (const sx of [-1, 1]) {
     const x = sx * X1 * 0.62;
-    mesh(new THREE.CapsuleGeometry(0.045, X1 * 0.34, 2, 8), head, x, ly, S.front(x, ly, Z1) + 0.02, g).rotation.z = Math.PI / 2;
-    mesh(new THREE.CapsuleGeometry(0.04, X1 * 0.4, 2, 8), tail, x, ly + 0.05, S.back(x, ly + 0.05, Z0) - 0.02, g).rotation.z = Math.PI / 2;
+    const fz = S.front(x, ly, Z1), bz = S.back(x, ly + 0.05, Z0);
+    hz = Math.max(hz, fz); tz = Math.min(tz, bz);
+    noShadow(mesh(new THREE.CapsuleGeometry(0.045, X1 * 0.34, 2, 8), head, x, ly, fz + 0.02, g)).rotation.z = Math.PI / 2;
+    noShadow(mesh(new THREE.CapsuleGeometry(0.04, X1 * 0.4, 2, 8), tail, x, ly + 0.05, bz - 0.02, g)).rotation.z = Math.PI / 2;
   }
   // guns: slim capsule pods on the hood, chrome barrels
   const muzzles = [], gz = Z1 - Math.min(1.5, (Z1 - Z0) * 0.3);
@@ -340,11 +422,13 @@ export function buildDriverModel(tpl, d, len = 4.8, enemy = false) {
   const pz = Z0 + Math.min(1.1, (Z1 - Z0) * 0.25), py = S.top(0, pz, H) + 0.1;
   mesh(new RoundedBoxGeometry(0.78, 0.2, 0.7, 3, 0.08), black, 0, py, pz, g);
   const tube = new THREE.CylinderGeometry(0.07, 0.07, 0.03, 12); tube.rotateX(Math.PI / 2);
-  for (const sx of [-0.2, 0, 0.2]) mesh(tube, glowO, sx, py, pz + 0.36, g).castShadow = false;
+  for (const sx of [-0.2, 0, 0.2]) noShadow(mesh(tube, glowO, sx, py, pz + 0.36, g));
   addTrim(g, d.trim, box, extra, S); const detail = mergeStatic(g);
+  const { lightSprites, brakeSprites } = addLightGlare(g, X1 * 0.62, ly, hz + 0.09, ly + 0.05, tz - 0.09);
   return {
     group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, py + 0.05, pz + 0.45), flameMuzzle: new THREE.Vector3(0, 0.6, Z1 + 0.3),
-    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: W / 2 * 0.95, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H, detail,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, brakeMats, lightSprites, brakeSprites,
+    halfW: W / 2 * 0.95, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H, detail,
   };
 }
 
@@ -358,17 +442,19 @@ export function buildMercyModel(tpl, len = 5.9) {
   P.root.updateMatrixWorld(true); const pb = new THREE.Box3().setFromObject(P.model, true); P.model.position.y -= pb.min.y; P.root.updateMatrixWorld(true);
   P.box = new THREE.Box3().setFromObject(P.model, true);
   const g = P.root, box = P.box, s = (box.max.z - box.min.z) / 6.04; // Blender metres -> game units
+  const brakeMats = [];
   for (let i = 0; i < P.mats.length; i++) {
-    const mt = P.mats[i];
+    let mt = P.mats[i];
     if (/glass/i.test(mt.name)) {
-      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0c1016, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.5, clearcoat: 1 });
-      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng;
+      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0c1016, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.5, clearcoat: 1, envMapIntensity: 1.05 });
+      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng; mt = ng;
     } else if (/^dec_/i.test(mt.name)) { mt.transparent = true; mt.depthWrite = false; mt.polygonOffset = true; mt.polygonOffsetFactor = -2; mt.alphaTest = 0.02; }
     else if (/^head/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.93, 0.8); mt.emissiveIntensity = 3; }
-    else if (/^tail/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.05, 0.03); mt.emissiveIntensity = 2.5; }
+    else if (/^tail/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.05, 0.03); mt.emissiveIntensity = 1.2; brakeMats.push(mt); }
     if (mt.transmission) mt.transmission = 0;
+    if ('envMapIntensity' in mt) mt.envMapIntensity = 1.05;
   }
-  g.traverse(o => { if (o.isMesh) { if (/^(dec_|interior|leather|coffin)/i.test(o.material.name)) o.castShadow = false; if (/paint/i.test(o.material.name)) P.dentMeshes.push(o); } });
+  g.traverse(o => { if (o.isMesh) { if (/^(dec_|interior|leather|coffin|underglow)/i.test(o.material.name)) noShadow(o); if (/paint/i.test(o.material.name)) P.dentMeshes.push(o); } });
   const wheels = [], wheelNodes = [], bodyMeshes = [];
   g.traverse(o => { if (/^wheel-(front|back)-(left|right)$/.test(o.name)) wheelNodes.push(o); });
   g.traverse(o => { if (o.isMesh) { let w = false; for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) w = true; if (!w && !/^dec_/i.test(o.material.name)) bodyMeshes.push(o); } });
@@ -380,8 +466,8 @@ export function buildMercyModel(tpl, len = 5.9) {
     wheels.push({ pivot, spin, front: /front/.test(wn.name), r: (bb.max.y - bb.min.y) / 2 });
   }
   const Z1 = box.max.z, Z0 = box.min.z, H = 1.55 * s;   // roof height (the cross pokes above it)
-  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12 });
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.05 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 1, roughness: 0.12, envMapIntensity: 1.05 });
   const glowO = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 1.1, 0.2) });
   const extra = [black, chrome, glowO];
   // twin MG pods on the hood (Blender y = -1.9), chrome barrels
@@ -396,11 +482,14 @@ export function buildMercyModel(tpl, len = 5.9) {
   const pz = Z1 - 2.9 * s, py = S.top(0, pz, H) + 0.1;
   mesh(new RoundedBoxGeometry(0.74, 0.2, 0.66, 3, 0.08), black, 0, py, pz, g);
   const tube = new THREE.CylinderGeometry(0.07, 0.07, 0.03, 12); tube.rotateX(Math.PI / 2);
-  for (const sx of [-0.2, 0, 0.2]) mesh(tube, glowO, sx, py, pz + 0.34, g).castShadow = false;
+  for (const sx of [-0.2, 0, 0.2]) noShadow(mesh(tube, glowO, sx, py, pz + 0.34, g));
+  ensureBrakeLenses(g, brakeMats, extra, 0.72 * s, 0.68 * s, Z0 - 0.01);
   const detail = mergeStatic(g);
+  const { lightSprites, brakeSprites } = addLightGlare(g, 0.72 * s, 0.65 * s, Z1 + 0.08, 0.68 * s, Z0 - 0.08, [1.55, 1.35, 1.05]);
   return {
     group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, py + 0.05, pz + 0.45), flameMuzzle: new THREE.Vector3(0, 0.6 * s, Z1 + 0.2), detail,
-    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: 1.03 * s, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, brakeMats, lightSprites, brakeSprites,
+    halfW: 1.03 * s, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
   };
 }
 
@@ -413,20 +502,22 @@ export function buildWidowModel(tpl, len = 4.9) {
   P.root.updateMatrixWorld(true); const pb = new THREE.Box3().setFromObject(P.model, true); P.model.position.y -= pb.min.y; P.root.updateMatrixWorld(true);
   P.box = new THREE.Box3().setFromObject(P.model, true);
   const g = P.root, box = P.box, s = (box.max.z - box.min.z) / 4.63; // Blender metres -> game units
+  const brakeMats = [];
   for (let i = 0; i < P.mats.length; i++) {
-    const mt = P.mats[i];
+    let mt = P.mats[i];
     if (/glass/i.test(mt.name)) {
-      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0b0a10, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.62, clearcoat: 1 });
-      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng;
+      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0b0a10, metalness: 0.3, roughness: 0.04, transparent: true, opacity: 0.62, clearcoat: 1, envMapIntensity: 1.05 });
+      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng; mt = ng;
     } else if (/^dec_/i.test(mt.name)) { mt.transparent = true; mt.depthWrite = false; mt.polygonOffset = true; mt.polygonOffsetFactor = -2; mt.alphaTest = 0.02; }
     else if (/^head/i.test(mt.name)) { mt.emissive = new THREE.Color(0.9, 0.86, 1); mt.emissiveIntensity = 2.5; }
     else if (/^eye/i.test(mt.name)) { mt.emissive = new THREE.Color(0.75, 0.35, 1); mt.emissiveIntensity = 2.2; }
-    else if (/^tail/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.04, 0.06); mt.emissiveIntensity = 2.5; }
+    else if (/^tail/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.04, 0.06); mt.emissiveIntensity = 1.2; brakeMats.push(mt); }
     else if (/^underglow/i.test(mt.name)) { mt.emissive = new THREE.Color(0.6, 0.1, 1); mt.emissiveIntensity = 1.2; }
     else if (/^legchrome/i.test(mt.name)) { mt.emissive = new THREE.Color(0.55, 0.12, 1); mt.emissiveIntensity = 0.25; }
     if (mt.transmission) mt.transmission = 0;
+    if ('envMapIntensity' in mt) mt.envMapIntensity = 1.05;
   }
-  g.traverse(o => { if (o.isMesh) { if (/^(dec_|interior|leather|underglow)/i.test(o.material.name)) o.castShadow = false; if (/paint/i.test(o.material.name)) P.dentMeshes.push(o); } });
+  g.traverse(o => { if (o.isMesh) { if (/^(dec_|interior|leather|underglow)/i.test(o.material.name)) noShadow(o); if (/paint/i.test(o.material.name)) P.dentMeshes.push(o); } });
   const wheels = [], wheelNodes = [], bodyMeshes = [];
   g.traverse(o => { if (/^wheel-(front|back)-(left|right)$/.test(o.name)) wheelNodes.push(o); });
   g.traverse(o => { if (o.isMesh) { let w = false; for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) w = true; if (!w && !/^dec_/i.test(o.material.name)) bodyMeshes.push(o); } });
@@ -438,8 +529,8 @@ export function buildWidowModel(tpl, len = 4.9) {
     wheels.push({ pivot, spin, front: /front/.test(wn.name), r: (bb.max.y - bb.min.y) / 2 });
   }
   const Z1 = box.max.z, Z0 = box.min.z, H = 1.12 * s;
-  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8d0e8, metalness: 1, roughness: 0.15 });
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.75, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.05 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8d0e8, metalness: 1, roughness: 0.15, envMapIntensity: 1.05 });
   const glowP = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.4, 3.2) });
   const extra = [black, chrome, glowP];
   // twin MGs low in the nose, either side of the hood valley (Blender y = -1.75)
@@ -454,12 +545,96 @@ export function buildWidowModel(tpl, len = 4.9) {
   const pz = Z1 - 3.55 * s, py = S.top(0, pz, H) + 0.08;
   mesh(new RoundedBoxGeometry(0.5, 0.14, 0.6, 3, 0.06), black, 0, py, pz, g);
   const tube = new THREE.CylinderGeometry(0.05, 0.05, 0.03, 12); tube.rotateX(Math.PI / 2);
-  for (const sx of [-0.12, 0.12]) mesh(tube, glowP, sx, py, pz + 0.31, g).castShadow = false;
+  for (const sx of [-0.12, 0.12]) noShadow(mesh(tube, glowP, sx, py, pz + 0.31, g));
+  ensureBrakeLenses(g, brakeMats, extra, 0.68 * s, 0.56 * s, Z0 - 0.01);
   const detail = mergeStatic(g);
+  const { lightSprites, brakeSprites } = addLightGlare(g, 0.68 * s, 0.48 * s, Z1 + 0.08, 0.56 * s, Z0 - 0.08, [1.35, 1.28, 1.55]);
   return {
     group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, py + 0.05, pz + 0.4), flameMuzzle: new THREE.Vector3(0, 0.45 * s, Z1 + 0.2), detail,
-    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, halfW: 0.98 * s, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, brakeMats, lightSprites, brakeSprites,
+    halfW: 0.98 * s, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
   };
+}
+
+// v7.4: shared builder for custom Blender hero GLBs (HUSH v2, MARROW v2, JUGGERNAUT v2)
+function buildCustomHero(tpl, { len, refLen, roofH, halfWFrac, mgX, mgZOff, mgYFb, podZOff, podW = 0.72, headCol, glowCol, headRGB, headX, headY, tailY, headZInset = 0 }) {
+  const wc = (o, v) => new THREE.Box3().setFromObject(o, true).getCenter(v);
+  const flip = m => { m.updateMatrixWorld(true); let fz = 0, rz = 0; m.traverse(o => { if (/^wheel-front/.test(o.name)) fz += wc(o, _w).z; if (/^wheel-back/.test(o.name)) rz += wc(o, _w).z; }); return fz < rz; };
+  const P = prepModel(tpl, len, null, flip);
+  P.root.updateMatrixWorld(true); const pb = new THREE.Box3().setFromObject(P.model, true); P.model.position.y -= pb.min.y; P.root.updateMatrixWorld(true);
+  P.box = new THREE.Box3().setFromObject(P.model, true);
+  const g = P.root, box = P.box, s = (box.max.z - box.min.z) / refLen;
+  const brakeMats = [];
+  for (let i = 0; i < P.mats.length; i++) {
+    let mt = P.mats[i];
+    if (/glass/i.test(mt.name)) {
+      const ng = new THREE.MeshPhysicalMaterial({ color: 0x0a0d14, metalness: 0.3, roughness: 0.05, transparent: true, opacity: 0.56, clearcoat: 1, envMapIntensity: 1.05 });
+      g.traverse(o => { if (o.isMesh && o.material === mt) o.material = ng; }); P.mats[i] = ng; mt = ng;
+    } else if (/^head/i.test(mt.name)) { mt.emissive = new THREE.Color(...headCol); mt.emissiveIntensity = 3.2; }
+    else if (/^tail/i.test(mt.name)) { mt.emissive = new THREE.Color(1, 0.05, 0.04); mt.emissiveIntensity = 1.25; brakeMats.push(mt); }
+    else if (/glow/i.test(mt.name)) { mt.emissiveIntensity = Math.max(mt.emissiveIntensity || 0, 2.6); }
+    if (mt.transmission) mt.transmission = 0;
+    if ('envMapIntensity' in mt) mt.envMapIntensity = 1.05;
+  }
+  g.traverse(o => { if (o.isMesh) { if (/^(dec_|interior|leather|underglow)/i.test(o.material.name)) noShadow(o); if (/paint/i.test(o.material.name)) P.dentMeshes.push(o); } });
+  const wheels = [], wheelNodes = [], bodyMeshes = [];
+  g.traverse(o => { if (/^wheel-(front|back)-(left|right)$/.test(o.name)) wheelNodes.push(o); });
+  g.traverse(o => { if (o.isMesh) { let w = false; for (let q = o; q; q = q.parent) if (wheelNodes.includes(q)) w = true; if (!w) bodyMeshes.push(o); } });
+  const S = surfacer(g, bodyMeshes);
+  for (const wn of wheelNodes) {
+    const bb = new THREE.Box3().setFromObject(wn, true), wp = g.worldToLocal(bb.getCenter(new THREE.Vector3()));
+    const pivot = new THREE.Group(); pivot.position.copy(wp); g.add(pivot);
+    const spin = new THREE.Group(); pivot.add(spin); spin.attach(wn);
+    wheels.push({ pivot, spin, front: /front/.test(wn.name), r: (bb.max.y - bb.min.y) / 2 });
+  }
+  const Z1 = box.max.z, Z0 = box.min.z, W = box.max.x - box.min.x, H = roofH * s;
+  const black = new THREE.MeshPhysicalMaterial({ color: 0x121317, metalness: 0.78, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.1, envMapIntensity: 1.05 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dce2, metalness: 1, roughness: 0.14, envMapIntensity: 1.05 });
+  const glowM = new THREE.MeshBasicMaterial({ color: new THREE.Color(...glowCol) });
+  const extra = [black, chrome, glowM];
+  const muzzles = [], gz = Z1 - mgZOff * s;
+  for (const sx of [-mgX * s, mgX * s]) {
+    const gy = S.top(sx, gz, mgYFb * s) + 0.08 * s;
+    mesh(new THREE.CapsuleGeometry(0.085 * s, 0.38 * s, 4, 10), black, sx, gy, gz, g).rotation.x = Math.PI / 2;
+    mesh(new THREE.CylinderGeometry(0.03 * s, 0.03 * s, 0.48 * s, 8), chrome, sx, gy, gz + 0.44 * s, g).rotation.x = Math.PI / 2;
+    muzzles.push(new THREE.Vector3(sx, gy, gz + 0.7 * s));
+  }
+  const pz = Z1 - podZOff * s, py = S.top(0, pz, H) + 0.09 * s;
+  mesh(new RoundedBoxGeometry(podW * s, 0.19 * s, 0.64 * s, 3, 0.07 * s), black, 0, py, pz, g);
+  const tube = new THREE.CylinderGeometry(0.065 * s, 0.065 * s, 0.03 * s, 12); tube.rotateX(Math.PI / 2);
+  for (const sx of [-0.18 * s, 0, 0.18 * s]) noShadow(mesh(tube, glowM, sx, py, pz + 0.33 * s, g));
+  ensureBrakeLenses(g, brakeMats, extra, headX * s, tailY * s, Z0 - 0.01);
+  const detail = mergeStatic(g);
+  const { lightSprites, brakeSprites } = addLightGlare(g, headX * s, headY * s, Z1 + 0.08 - headZInset * s, tailY * s, Z0 - 0.08, headRGB);
+  return {
+    group: g, wheels, muzzles, missileMuzzle: new THREE.Vector3(0, py + 0.05 * s, pz + 0.44 * s), flameMuzzle: new THREE.Vector3(0, 0.55 * s, Z1 + 0.25), detail,
+    mats: P.mats.concat(extra), dentMeshes: P.dentMeshes, brakeMats, lightSprites, brakeSprites,
+    halfW: (W * 0.5) * halfWFrac, halfH: H / 2, halfL: (Z1 - Z0) / 2, height: H,
+  };
+}
+export function buildHushModel(tpl, len = 4.9) {
+  return buildCustomHero(tpl, {
+    len, refLen: 4.82, roofH: 1.32, halfWFrac: 0.94,
+    mgX: 0.54, mgZOff: 1.05, mgYFb: 0.85, podZOff: 2.35, podW: 0.66,
+    headCol: [0.35, 0.94, 1.0], glowCol: [0.4, 2.6, 3.2], headRGB: [0.65, 1.35, 1.55],
+    headX: 0.56, headY: 0.56, tailY: 0.74, headZInset: 0.02,
+  });
+}
+export function buildMarrowModel(tpl, len = 5.4) {
+  return buildCustomHero(tpl, {
+    len, refLen: 5.5, roofH: 1.92, halfWFrac: 0.95,
+    mgX: 0.64, mgZOff: 1.45, mgYFb: 1.24, podZOff: 2.55, podW: 0.78,
+    headCol: [1.0, 0.86, 0.56], glowCol: [3.2, 1.8, 0.45], headRGB: [1.35, 1.15, 0.75],
+    headX: 0.82, headY: 0.94, tailY: 0.96, headZInset: 0.42,
+  });
+}
+export function buildJuggernautModel(tpl, len = 8.4) {
+  return buildCustomHero(tpl, {
+    len, refLen: 8.6, roofH: 3.1, halfWFrac: 0.94,
+    mgX: 0.95, mgZOff: 2.05, mgYFb: 2.05, podZOff: 3.3, podW: 1.15,
+    headCol: [1.0, 0.1, 0.06], glowCol: [3.6, 0.45, 0.18], headRGB: [1.6, 0.25, 0.18],
+    headX: 0.78, headY: 1.56, tailY: 1.28, headZInset: 1.25,
+  });
 }
 
 export class Car {

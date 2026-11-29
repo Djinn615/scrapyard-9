@@ -15,7 +15,7 @@ export const DRIVERS = [
     trim: 'widow',
   },
   {
-    id: 'hush', name: 'HUSH', car: 'sedan-sports', color: '#9fe8ff', paintHex: '#b9c4cc',
+    id: 'hush', name: 'HUSH', car: 'sedan-sports', model: 'hush-v2', color: '#9fe8ff', paintHex: '#b9c4cc', // v7.4: own GLB; sedan-sports = fallback
     bio: 'Silenced a whole choir. Still hums their song when she drives.',
     special: { id: 'ghost', name: 'GHOST', desc: '5 s cloak: AI loses you, missiles lose their lock', recharge: 18 },
     trim: 'hush',
@@ -27,7 +27,7 @@ export const DRIVERS = [
     trim: 'mercy',
   },
   {
-    id: 'marrow', name: 'MARROW', car: 'truck', color: '#e8e0c8', paintHex: '#cfc3a0',
+    id: 'marrow', name: 'MARROW', car: 'truck', model: 'marrow-v2', color: '#e8e0c8', paintHex: '#cfc3a0', // v7.4: own GLB; truck = fallback
     bio: 'Dug graves for forty years. Got tired of waiting for customers.',
     special: { id: 'mortar', name: 'BONE MORTAR', desc: 'Lobbed shell arcs over walls onto your target, huge blast', recharge: 12 },
     trim: 'marrow',
@@ -44,4 +44,4 @@ export const GOONS = [
   { kind: 'police', name: 'NIGHTSHADE', color: '#8a66ff', mines: 3, car: 'taxi', paintHex: '#3a2a66', trim: 'goon' },
   { kind: 'truck', name: 'RUST BUCKET', color: '#c87a3a', car: 'van', paintHex: '#7a4a26', trim: 'goon' },
 ];
-export const BOSS = { kind: 'boss', name: 'JUGGERNAUT', color: '#ff2020', mines: 4, supers: 1, car: 'garbage-truck', paintHex: '#2a2626', trim: 'jugg' };
+export const BOSS = { kind: 'boss', name: 'JUGGERNAUT', color: '#ff2020', mines: 4, supers: 1, car: 'garbage-truck', model: 'juggernaut-v2', paintHex: '#2a2626', trim: 'jugg' };

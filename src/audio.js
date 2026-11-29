@@ -90,7 +90,7 @@ export class Audio {
     const later = ['amb_city', 'amb_scrap', 'amb_free']; // ambience beds stream in after the core set
     const get = async n => {
       try {
-        const r = await fetch(`assets/audio/${n}.mp3?v=9`); if (!r.ok) return;
+        const r = await fetch(`assets/audio/${n}.mp3?v=12`); if (!r.ok) return;
         const ab = await r.arrayBuffer(); const c = this.ctx; if (!c) return;
         this.buf[n] = await new Promise((res, rej) => { const pr = c.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
       } catch (e) { /* keep the synth fallback */ }
@@ -166,7 +166,7 @@ export class Audio {
     // v7: only take Opus when the browser is sure ('probably'); Safari answers 'maybe'/'' and gets the MP3
     const ext = (() => { try { return new window.Audio().canPlayType('audio/ogg; codecs=opus') === 'probably' ? 'ogg' : 'mp3'; } catch (e) { return 'mp3'; } })();
     M.loading[name] = (async () => {
-      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=9`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
+      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=12`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
       try { M.buf[name] = await get(ext); } catch (e) { try { M.buf[name] = await get('mp3'); } catch (e2) { return; } }
       const w = M.want; if (w && w.name === name && !(M.cur && M.cur.name === name)) this._musIn(name, w.loop, w.fade);
     })();
@@ -237,7 +237,7 @@ export class Audio {
       case 'crash': if (!this._rate('crash', 150)) return; if (vol > 0.6) this.duck(0.6, 0.2);
         if (this._smp(this._pick('crash', 3), 0.9 * vol, R(0.1), pan, mf)) { if (vol > 0.5) this._smp('debris', 0.3 * vol, R(), pan, mf, 0.05); return; }
         this._noise(0.35, 'lowpass', 900, 0.9 * vol, 1, 120); this._tone('square', 70, 35, 0.2, 0.2 * vol); break;
-      case 'pickup': if (this._smp('pickup', 0.6)) return; [523, 659, 784, 1046].forEach((f, i) => this._tone('triangle', f, f, 0.12, 0.18, i * 0.06)); break;
+      case 'pickup': if (this._smp('pickup', 0.6 * vol)) return; [523, 659, 784, 1046].forEach((f, i) => this._tone('triangle', f, f, 0.12, 0.18 * vol, i * 0.06)); break;
       case 'empty': if (!this._rate('empty', 250)) return; if (this._smp('empty', 0.4)) return; this._tone('square', 220, 200, 0.05, 0.08); break;
       case 'beep': this._smp('beep', 0.6); this._tone('square', 660, 660, 0.15, 0.1); break;
       case 'go': this._smp('go', 0.7); this._tone('square', 990, 990, 0.4, 0.12); break;
@@ -248,5 +248,15 @@ export class Audio {
       case 'win': this._smp('win', 0.7); [392, 523, 659, 784, 1046].forEach((f, i) => this._tone('triangle', f, f, 0.3, 0.14, i * 0.12)); break;
       case 'lose': this._smp('lose', 0.7); [392, 311, 261, 196].forEach((f, i) => this._tone('sawtooth', f, f * 0.98, 0.4, 0.09, i * 0.2)); break;
     }
+  }
+  missileWarn(dist = 40) {
+    if (!this.ctx || this.muted) return;
+    const interval = Math.max(0.14, Math.min(0.45, dist / 90));
+    if (!this._rate('missileWarn', interval * 1000)) return;
+    const rate = 1.15 + Math.max(0, 1 - dist / 90) * 0.4;
+    if (!this._smp('beep', 0.36, rate)) this._tone('square', 820 * (rate / 1.15), 820 * (rate / 1.15), 0.08, 0.07);
+  }
+  specialReady() {
+    this.play('pickup', 0.45);
   }
 }

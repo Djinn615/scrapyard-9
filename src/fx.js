@@ -1,25 +1,31 @@
 import * as THREE from 'three';
-import * as T from './textures.js?v=9';
+import * as T from './textures.js?v=12';
 
 const VERT = `
 attribute float size; attribute vec4 pcolor; attribute float prot;
-varying vec4 vColor; varying float vRot;
+varying vec4 vColor; varying float vRot; varying float vDepth;
 uniform float scale;
 void main(){
   vColor = pcolor; vRot = prot;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vDepth = -mv.z;
   gl_PointSize = clamp(size * scale / max(-mv.z, 0.1), 0.0, 512.0);
   gl_Position = projectionMatrix * mv;
 }`;
 const FRAG = `
-uniform sampler2D map; varying vec4 vColor; varying float vRot;
+uniform sampler2D map; uniform vec3 uFogColor; uniform float uFogDensity; uniform float uAdditive;
+varying vec4 vColor; varying float vRot; varying float vDepth;
 void main(){
   vec2 uv = gl_PointCoord - 0.5;
   float c = cos(vRot), s = sin(vRot);
   uv = mat2(c, -s, s, c) * uv + 0.5;
   vec4 t = texture2D(map, uv);
-  gl_FragColor = vec4(vColor.rgb * t.rgb, vColor.a * t.a);
-  if (gl_FragColor.a < 0.003) discard;
+  vec3 col = vColor.rgb * t.rgb;
+  float alpha = vColor.a * t.a;
+  if (alpha < 0.003) discard;
+  float f = exp(-vDepth * vDepth * uFogDensity * uFogDensity);
+  col = mix(uAdditive > 0.5 ? vec3(0.0) : uFogColor, col, clamp(f, 0.0, 1.0));
+  gl_FragColor = vec4(col, alpha);
 }`;
 
 class Particles {
@@ -39,7 +45,13 @@ class Particles {
     g.setAttribute('position', this.aPos); g.setAttribute('pcolor', this.aCol);
     g.setAttribute('size', this.aSize); g.setAttribute('prot', this.aRot);
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: map }, scale: { value: 500 } },
+      uniforms: {
+        map: { value: map },
+        scale: { value: 500 },
+        uFogColor: { value: new THREE.Color(0x382c46) },
+        uFogDensity: { value: 0.0032 },
+        uAdditive: { value: blending === THREE.AdditiveBlending ? 1.0 : 0.0 },
+      },
       vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, blending,
     });
     this.points = new THREE.Points(g, this.mat);
@@ -110,17 +122,39 @@ export class FX {
     const rg = new THREE.RingGeometry(0.85, 1, 48); rg.rotateX(-Math.PI / 2);
     for (let i = 0; i < 6; i++) {
       const m = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.0, 0.45), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-      m.visible = false; scene.add(m); this.rings.push({ m, t: 1, max: 0.5, s: 10 });
+      m.visible = false; m.userData.noShadow = true; scene.add(m); this.rings.push({ m, t: 1, max: 0.5, s: 10 });
+    }
+    // Reaper SCYTHE spinning blade slash rings
+    this.scythes = [];
+    const scg = new THREE.RingGeometry(0.55, 1, 36); scg.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(scg, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 0.5, 0.65), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.visible = false; m.userData.noShadow = true; m.renderOrder = 4; scene.add(m);
+      this.scythes.push({ m, t: 1, max: 0.35, s: 10 });
     }
     // scorch decals
     this.decals = []; this.decalIdx = 0;
     const sg = new THREE.PlaneGeometry(1, 1); sg.rotateX(-Math.PI / 2);
     const sm = new THREE.MeshBasicMaterial({ map: T.scorch(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, color: 0x000000 });
-    for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(sg, sm); m.visible = false; scene.add(m); this.decals.push(m); }
+    for (let i = 0; i < 24; i++) { const m = new THREE.Mesh(sg, sm); m.visible = false; m.userData.noShadow = true; scene.add(m); this.decals.push(m); }
+    // pooled drift skidmarks (single InstancedMesh, zero extra draw calls)
+    this.skidCap = 140; this.skidIdx = 0;
+    const skg = new THREE.PlaneGeometry(0.42, 1.35); skg.rotateX(-Math.PI / 2);
+    const skm = new THREE.MeshBasicMaterial({ color: 0x08080a, transparent: true, opacity: 0.42, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+    this.skids = new THREE.InstancedMesh(skg, skm, this.skidCap);
+    this.skids.frustumCulled = false; this.skids.renderOrder = 1; this.skids.userData.noShadow = true;
+    this._zM = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.skidCap; i++) this.skids.setMatrixAt(i, this._zM);
+    this.skids.instanceMatrix.needsUpdate = true;
+    scene.add(this.skids);
     this.emitters = [];
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._e = new THREE.Euler(); this._v = new THREE.Vector3(); this._s = new THREE.Vector3();
   }
   setScale(s) { this.add.mat.uniforms.scale.value = s; this.smoke.mat.uniforms.scale.value = s; }
+  setFog(color, density) {
+    this.add.mat.uniforms.uFogColor.value.copy(color); this.add.mat.uniforms.uFogDensity.value = density;
+    this.smoke.mat.uniforms.uFogColor.value.copy(color); this.smoke.mat.uniforms.uFogDensity.value = density;
+  }
 
   flash(pos, intensity, color = 0xff8a3a, dur = 0.35) {
     let best = this.lights[0];
@@ -157,16 +191,40 @@ export class FX {
   }
 
   smallBoom(p) { // missile hitting a wall
+    const q = Math.max(0.35, this.q);
     this.add.spawn(p.x, p.y, p.z, 0, 0, 0, 0.1, 4, 6, [2.2, 1.5, 0.8, 0.9], [1, 0.3, 0.1, 0]);
-    for (let i = 0; i < 18; i++) this.add.spawn(p.x, p.y, p.z, R() * 10, Math.random() * 7, R() * 10, 0.3 + Math.random() * 0.3, 1.6, 3, [1.6, 0.7, 0.2, 0.8], [0.5, 0.05, 0, 0], 3, -1);
-    for (let i = 0; i < 12; i++) this.smoke.spawn(p.x, p.y, p.z, R() * 5, 1 + Math.random() * 3, R() * 5, 1.2 + Math.random(), 2, 5, [0.25, 0.24, 0.23, 0.7], [0.1, 0.1, 0.1, 0], 1.5, -1);
-    for (let i = 0; i < 14; i++) this.add.spawn(p.x, p.y, p.z, R() * 20, Math.random() * 14, R() * 20, 0.4 + Math.random() * 0.4, 0.3, 0.1, [5, 3, 1, 1], [3, 0.5, 0, 0], 0.5, 20);
+    for (let i = 0; i < Math.ceil(18 * q); i++) this.add.spawn(p.x, p.y, p.z, R() * 10, Math.random() * 7, R() * 10, 0.3 + Math.random() * 0.3, 1.6, 3, [1.6, 0.7, 0.2, 0.8], [0.5, 0.05, 0, 0], 3, -1);
+    for (let i = 0; i < Math.ceil(12 * q); i++) this.smoke.spawn(p.x, p.y, p.z, R() * 5, 1 + Math.random() * 3, R() * 5, 1.2 + Math.random(), 2, 5, [0.25, 0.24, 0.23, 0.7], [0.1, 0.1, 0.1, 0], 1.5, -1);
+    for (let i = 0; i < Math.ceil(14 * q); i++) this.add.spawn(p.x, p.y, p.z, R() * 20, Math.random() * 14, R() * 20, 0.4 + Math.random() * 0.4, 0.3, 0.1, [5, 3, 1, 1], [3, 0.5, 0, 0], 0.5, 20);
     this.flash(p, 25, 0xff8a3a, 0.25);
   }
 
   sparks(p, n = 6, col = [5, 3.5, 1.4, 1]) {
-    for (let i = 0; i < n; i++) this.add.spawn(p.x, p.y, p.z, R() * 12, Math.random() * 8, R() * 12, 0.15 + Math.random() * 0.25, 0.28, 0.08, col, [3, 0.6, 0.1, 0], 1, 18);
+    const cnt = Math.max(1, Math.round(n * Math.max(0.35, this.q)));
+    for (let i = 0; i < cnt; i++) this.add.spawn(p.x, p.y, p.z, R() * 12, Math.random() * 8, R() * 12, 0.15 + Math.random() * 0.25, 0.28, 0.08, col, [3, 0.6, 0.1, 0], 1, 18);
     this.add.spawn(p.x, p.y, p.z, 0, 0, 0, 0.06, 1.2, 0.5, [4, 3, 1.5, 1], [1, 0.5, 0.2, 0]);
+  }
+  driftSmoke(p, vel) {
+    if (this.q < 1 && Math.random() > this.q) return;
+    const vx = (vel ? vel.x * 0.15 : 0) + R() * 1.4;
+    const vz = (vel ? vel.z * 0.15 : 0) + R() * 1.4;
+    this.smoke.spawn(p.x + R() * 0.25, p.y + 0.18, p.z + R() * 0.25, vx, 0.7 + Math.random() * 0.6, vz,
+      0.55 + Math.random() * 0.35, 0.55, 2.2, [0.58, 0.6, 0.68, 0.32], [0.35, 0.36, 0.42, 0], 2.2, -0.3, R() * 2);
+  }
+  skid(x, y, z, heading, alpha = 0.45) {
+    if (this.q < 0.5) return;
+    const idx = this.skidIdx++ % this.skidCap;
+    this._q.setFromEuler(this._e.set(0, heading, 0));
+    this._m.compose(this._v.set(x, y + 0.035, z), this._q, this._s.set(1, 1, Math.max(0.6, Math.min(1.5, alpha * 2.2))));
+    this.skids.setMatrixAt(idx, this._m);
+    this.skids.instanceMatrix.needsUpdate = true;
+  }
+  scytheRing(pos, radius = 10, color = '#ff2a4a') {
+    const r = this.scythes.find(x => x.t >= x.max) || this.scythes[0];
+    r.m.position.set(pos.x, pos.y + 0.7, pos.z);
+    r.m.material.color.set(color).multiplyScalar(2.4);
+    r.m.rotation.y = 0;
+    r.t = 0; r.max = 0.36; r.s = radius; r.m.visible = true;
   }
   dust(p) {
     this.smoke.spawn(p.x, p.y, p.z, R() * 2, 1 + Math.random(), R() * 2, 0.7, 0.5, 1.6, [0.5, 0.48, 0.44, 0.5], [0.4, 0.4, 0.38, 0], 2, 0);
@@ -187,6 +245,24 @@ export class FX {
   damageSmoke(p, heavy) {
     if (this.q < 1 && Math.random() > this.q) return;
     this.smoke.spawn(p.x + R() * 0.5, p.y, p.z + R() * 0.5, R(), 2 + Math.random(), R(), 1.2 + Math.random() * 0.6, 0.8, 3, heavy ? [0.1, 0.1, 0.1, 0.7] : [0.45, 0.45, 0.45, 0.45], [0.2, 0.2, 0.2, 0], 1, -0.4, R());
+  }
+  ambientAsh(p, zoneName = '') {
+    // HIGH tier only: subtle drifting embers (Scrapyard/Plaza) & moody ash/rain-glint motes (Downtown/Freeway)
+    if (this.q < 0.9) return;
+    if (zoneName === 'PARKING GARAGE' || zoneName === 'TUNNEL') return;
+    const warm = zoneName === 'SCRAPYARD' || zoneName === 'PLAZA';
+    const x = p.x + R() * 34, y = p.y + 1.2 + Math.random() * 11, z = p.z + R() * 34;
+    if (warm || Math.random() < 0.35) {
+      // Drifting ember mote
+      this.add.spawn(x, y, z, -1.2 + R() * 1.6, 0.35 + Math.random() * 0.65, -0.8 + R() * 1.6,
+        1.8 + Math.random() * 1.4, 0.22, 0.08,
+        warm ? [2.8, 1.35, 0.35, 0.85] : [1.8, 0.95, 0.45, 0.65], [1.2, 0.25, 0.05, 0], 0.2, 0.12);
+    } else {
+      // Subtle falling misty rain-glint / dark ash speck catching neon light
+      this.add.spawn(x, y + 3, z, -0.9 + R() * 0.8, -3.2 - Math.random() * 1.8, -0.6 + R() * 0.8,
+        1.1 + Math.random() * 0.7, 0.16, 0.10,
+        [0.55, 0.78, 1.15, 0.42], [0.35, 0.45, 0.75, 0], 0.1, 0.8);
+    }
   }
   pickupBurst(p, col) {
     for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28; this.add.spawn(p.x, p.y, p.z, Math.cos(a) * 8, Math.random() * 6, Math.sin(a) * 8, 0.6, 0.6, 0.1, col, [col[0] * 0.3, col[1] * 0.3, col[2] * 0.3, 0], 2.5, 2); }
@@ -234,6 +310,13 @@ export class FX {
       if (r.t >= r.max) { r.m.visible = false; continue; }
       r.t += dt; const k = r.t / r.max; r.m.scale.setScalar(0.5 + r.s * Math.sqrt(k)); r.m.material.opacity = (1 - k) * 0.45;
     }
+    for (const r of this.scythes) {
+      if (r.t >= r.max) { r.m.visible = false; continue; }
+      r.t += dt; const k = r.t / r.max;
+      r.m.scale.setScalar(1.2 + r.s * Math.pow(k, 0.65));
+      r.m.rotation.y += dt * 18;
+      r.m.material.opacity = (1 - k) * 0.85;
+    }
     let n = 0;
     for (const d of this.debrisData) {
       if (d.life <= 0) continue;
@@ -278,6 +361,9 @@ export class FX {
     for (const d of this.debrisData) d.life = 0;
     if (this.partTypes) for (const T2 of this.partTypes) for (const d of T2.items) d.life = 0;
     for (const m of this.decals) m.visible = false;
+    for (const r of this.scythes) { r.t = r.max; r.m.visible = false; }
+    for (let i = 0; i < this.skidCap; i++) this.skids.setMatrixAt(i, this._zM);
+    this.skids.instanceMatrix.needsUpdate = true; this.skidIdx = 0;
     for (const L of this.lights) L.l.intensity = 0;
     this.shake = 0;
   }

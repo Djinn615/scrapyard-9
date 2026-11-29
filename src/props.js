@@ -85,11 +85,27 @@ export class Props {
     for (const it of this.items) if (it.type === 'lamp') { this.lampPools.setMatrixAt(it.i, it.alive ? m.multiplyMatrices(it.base, t) : this._z); it.head = new THREE.Vector3().copy(this.headOff).applyMatrix4(it.base); }
     this.lampPools.instanceMatrix.needsUpdate = true; this.lampPools.computeBoundingSphere();
   }
-  nearLamps(p, lights) { // park the high-tier lamp lights on the nearest live lamp heads
+  nearLamps(p, lights, fireSpots = [], tunnelLights = [], clockT = 0) { // park the 2 roaming high-tier lights on the nearest streetlamps, scrapyard fires, or tunnel strips
     const best = [];
-    for (const it of this.items) if (it.type === 'lamp' && it.alive && it.head) { const d = (it.head.x - p.x) ** 2 + (it.head.z - p.z) ** 2; if (d < 3600) best.push([d, it]); }
+    for (const it of this.items) if (it.type === 'lamp' && it.alive && it.head) {
+      const d = (it.head.x - p.x) ** 2 + (it.head.z - p.z) ** 2;
+      if (d < 3600) best.push([d, it.head.x, it.head.y - 0.4, it.head.z, 0xffc27a, 42, 26]);
+    }
+    for (let idx = 0; idx < fireSpots.length; idx++) {
+      const fp = fireSpots[idx];
+      const d = (fp.x - p.x) ** 2 + (fp.z - p.z) ** 2;
+      if (d < 3600) best.push([d, fp.x, fp.y + 1.0, fp.z, 0xff7a2a, 46 + Math.sin(clockT * 11 + idx * 2.1) * 10, 24]);
+    }
+    for (const tl of tunnelLights) {
+      const d = (tl[0] - p.x) ** 2 + (tl[2] - p.z) ** 2;
+      if (d < 3600) best.push([d, tl[0], tl[1], tl[2], tl[3], 40, 24]);
+    }
     best.sort((a, b) => a[0] - b[0]);
-    lights.forEach((l, i) => { const it = best[i]?.[1]; if (it) l.position.set(it.head.x, it.head.y - 0.4, it.head.z); else l.position.set(0, -50, 0); });
+    lights.forEach((l, i) => {
+      const b = best[i];
+      if (b) { l.position.set(b[1], b[2], b[3]); l.color.setHex(b[4]); l.intensity = b[5]; l.distance = b[6]; }
+      else { l.position.set(0, -50, 0); l.intensity = 0; }
+    });
   }
   _k(x, z) { return Math.floor(x / CELL) + ',' + Math.floor(z / CELL); }
   near(x, z, fn) {
@@ -113,7 +129,7 @@ export class Props {
     for (const c of g.cars) {
       const d = c.center(this._v).distanceTo(p); if (d > 7) continue;
       const k = 1 - d / 7;
-      if (c.alive) c.damage(26 * k, by || null, p, 0.2 * k);
+      if (c.alive) c.damage(26 * k, by || null, p, 0.2 * k, 'barrel');
       const push = this._v.copy(c.pos).sub(p); push.y = 0; if (push.lengthSq() < 0.01) push.set(1, 0, 0); push.normalize();
       c.vel.addScaledVector(push, 6 * k / c.stats.mass);
       c.launch(7 * k / Math.sqrt(c.stats.mass), 3 * k / c.stats.mass, new THREE.Vector3(push.z, 0, -push.x));
