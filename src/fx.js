@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import * as T from './textures.js?v=12';
+import * as T from './textures.js?v=13';
 
 const VERT = `
 attribute float size; attribute vec4 pcolor; attribute float prot;

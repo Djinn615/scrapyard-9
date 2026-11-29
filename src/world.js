@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=12';
+import * as T from './textures.js?v=13';
 
 // v3 map: 560 x 560 m city with five zones joined by boulevards (v2 was a 190 x 190 m arena).
 export const HALF = 280;                 // inner face of the boundary wall
@@ -328,7 +328,7 @@ export class World {
     this.lodObjs = [];
     const rep = (t, n = 1) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(n, n); return t; };
     // Poly Haven CC0 surfaces (assets/tex); albedo maps are sRGB, normal maps linear
-    const TL = new THREE.TextureLoader(), ph = (n, srgb = true) => { const t = TL.load(`assets/tex/${n}.jpg?v=12`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
+    const TL = new THREE.TextureLoader(), ph = (n, srgb = true) => { const t = TL.load(`assets/tex/${n}.jpg?v=13`); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return t; };
     const phm = (n, opts = {}) => new THREE.MeshStandardMaterial({ map: ph(n + '_diff'), normalMap: ph(n + '_nor', false), normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.9, ...opts });
     const deckT = rep(T.concreteTexture(17, '#55575c'));
     const wins = [1, 2, 3].map(i => rep(T.windowsTexture(i)));

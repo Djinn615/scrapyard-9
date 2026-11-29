@@ -9,13 +9,18 @@ export class Input {
     this.actions = { throttle: 0, steer: 0, mg: false, missile: false, special: false, turbo: false, handbrake: false, lookBack: false };
     const block = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
     addEventListener('keydown', e => {
+      const g = this.game;
+      if (g.lb?.editing && g.lb.handleKey(e)) return;
+      if (g.lbOpen) {
+        if (e.code === 'Escape' || e.code === 'Backspace' || e.code === 'Enter') { e.preventDefault(); g.openLeaderboard(false); }
+        return;
+      }
       if (block.has(e.code)) e.preventDefault();
       this.keys[e.code] = true; this.usingPad = false;
       if (e.repeat) return;
       // latch quick taps so a press+release inside one frame still fires
       if (e.code === 'KeyE' || e.code === 'KeyK') this.latch.missile = true;
       if (e.code === 'KeyQ' || e.code === 'KeyI') this.latch.special = true;
-      const g = this.game;
       if (e.code === 'Enter') g.primary();
       if (e.code === 'KeyR') { if (g.state === 'over' || g.paused) g.restart(); else g.resetPlayer(); }
       if (e.code === 'KeyF') g.resetPlayer();

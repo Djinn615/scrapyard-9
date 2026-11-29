@@ -7,20 +7,21 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World, ZONE_MOODS } from './world.js?v=12';
-import { FX } from './fx.js?v=12';
-import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, buildHushModel, buildMarrowModel, buildJuggernautModel, STATS } from './cars.js?v=12';
-import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=12';
-import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=12';
-import { Weapons, Pickups } from './weapons.js?v=12';
-import { Props } from './props.js?v=12';
-import { HUD } from './hud.js?v=12';
-import { Audio } from './audio.js?v=12';
-import { Input } from './input.js?v=12';
-import { TouchControls } from './touch.js?v=12';
-import { TIERS, ORDER, isTouchDevice } from './quality.js?v=12';
-import * as T from './textures.js?v=12';
-import { Kit } from './kit.js?v=12';
+import { World, ZONE_MOODS } from './world.js?v=13';
+import { FX } from './fx.js?v=13';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, buildHushModel, buildMarrowModel, buildJuggernautModel, STATS } from './cars.js?v=13';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=13';
+import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=13';
+import { Weapons, Pickups } from './weapons.js?v=13';
+import { Props } from './props.js?v=13';
+import { HUD } from './hud.js?v=13';
+import { Audio } from './audio.js?v=13';
+import { Input } from './input.js?v=13';
+import { TouchControls } from './touch.js?v=13';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=13';
+import * as T from './textures.js?v=13';
+import { Kit } from './kit.js?v=13';
+import { Leaderboard } from './leaderboard.js?v=13';
 
 const params = new URLSearchParams(location.search);
 // hidden capture flags (not linked anywhere in the UI): ?seed=N makes a run reproducible, ?rec=1 lets a recorder step frames,
@@ -123,6 +124,7 @@ class Game {
     if (!DIFFS[this.diffName]) this.diffName = 'normal';
     this.diff = DIFFS[this.diffName]; this.huntersOnPlayer = 0; this.mapOpen = false;
     this.driverId = driverById(params.get('driver') || localStorage.getItem('sy9driver') || 'reaper').id;
+    this.lb = new Leaderboard(); this.lbOpen = false; this._lbToastT = null;
 
     let ft = 0, at = 0;
     this.fx.addEmitter(dt => { ft -= dt; if (ft > 0) return; ft = 0.06 / Math.max(0.4, this.fx.q); const pp = this.player?.pos || this.camera.position; for (const p of this.world.fireSpots) if (Math.abs(p.x - pp.x) + Math.abs(p.z - pp.z) < 170) this.fx.fire(p, 0.8); });
@@ -327,10 +329,10 @@ class Game {
     const debrisNames = ['debris-door', 'debris-bumper', 'debris-plate-a', 'debris-spoiler-a', 'debris-tire'];
     // v5: Kenney CC0 kits (city/props + cars) bundled into two GLBs; CarConcept roadster (CC BY 4.0) for REAPER
     const [cityScene, carsScene, wreckScene, roadster, mercyV2, widowV2, hushV2, marrowV2, juggV2, driversScene, mapPropsScene] = await Promise.all([
-      get('assets/models/kit-city.glb?v=12'), get('assets/models/kit-cars.glb?v=12'), get('assets/models/kit-wrecks.glb?v=12'),
-      get('assets/models/roadster.glb?v=12'), get('assets/models/mother-mercy-v2.glb?v=12'), get('assets/models/widow-v2.glb?v=12'),
-      get('assets/models/hush-v2.glb?v=12'), get('assets/models/marrow-v2.glb?v=12'), get('assets/models/juggernaut-v2.glb?v=12'),
-      get('assets/models/drivers-showroom.glb?v=12'), get('assets/models/map-props.glb?v=12'),
+      get('assets/models/kit-city.glb?v=13'), get('assets/models/kit-cars.glb?v=13'), get('assets/models/kit-wrecks.glb?v=13'),
+      get('assets/models/roadster.glb?v=13'), get('assets/models/mother-mercy-v2.glb?v=13'), get('assets/models/widow-v2.glb?v=13'),
+      get('assets/models/hush-v2.glb?v=13'), get('assets/models/marrow-v2.glb?v=13'), get('assets/models/juggernaut-v2.glb?v=13'),
+      get('assets/models/drivers-showroom.glb?v=13'), get('assets/models/map-props.glb?v=13'),
     ]);
     let K = null;
     try { if (cityScene && carsScene) K = { city: new Kit(cityScene), cars: new Kit(wreckScene || carsScene, { car: { mul: 0.3, sat: 0.22 } }) }; } catch (e) { console.warn('kit failed', e); }
@@ -384,10 +386,10 @@ class Game {
     await document.fonts.ready.catch(() => {});
     this.setupMatch();
     this.state = 'title';
-    $('loading').classList.add('hidden'); $('startBtn').classList.remove('hidden');
+    $('loading').classList.add('hidden'); $('startBtn').classList.remove('hidden'); $('lbBtn')?.classList.remove('hidden');
     this.renderer.compile(this.scene, this.camera);
     if (params.has('reel')) {
-      try { const m = await import('./reels.js?v=12'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
+      try { const m = await import('./reels.js?v=13'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
     } else if (params.has('autostart')) this.start();
     window.__ready = true;
   }
@@ -448,6 +450,7 @@ class Game {
     this.spawnWave();
     this.score = 0; this.combo = 1; this.comboT = 0; this.comboMaxT = 8;
     this.maxCombo = 1; this.ramKills = 0; this.specialKills = 0; this.airStunts = 0; this.driftStunts = 0;
+    this.lb?.resetMatchTracking(); this.lb?.cancelEntry();
     this.best = +(localStorage.getItem('sy9best_' + this.diffName) || localStorage.getItem('sy9best') || 0);
     this.hitstop = 0;
     this.bossSpawned = false; this.boss = null; this.bossTimer = null;
@@ -469,7 +472,17 @@ class Game {
     for (const c of nu) c.rush = this.time + 16; // new arrivals actively seek the player
     if (this.state === 'play' || this.state === 'countdown') { this.hud.big(w.label || `WAVE ${this.wave + 1}`, '', 1400); this.audio.play('lock'); }
   }
-  addScore(pts, label) { this.score += pts; this.hud.pop(`+${pts}${label ? ' ' + label : ''}`); }
+  addScore(pts, label) {
+    this.score += pts;
+    this.hud.pop(`+${pts}${label ? ' ' + label : ''}`);
+    if (this.state === 'play' && !this.reel && this.lb) {
+      const pass = this.lb.checkLivePass(this.score);
+      if (pass) {
+        this.hud.toast(pass.text, pass.color);
+        this.audio.play(pass.record ? 'win' : 'pickup', pass.record ? 0.75 : 0.6);
+      }
+    }
+  }
   spawnDriver(d, spot) {
     const D = this.diff, heavy = DRIVER_CLASS[d.id] === 'tank', st = this.driverStats(d, 'police', STATS.police.hp * D.hp * 1.15);
     const e = this.enemyStats(heavy ? 'truck' : 'police');
@@ -538,15 +551,38 @@ class Game {
   toggleMap(force) { this.mapOpen = force ?? !this.mapOpen; $('bigmap').classList.toggle('hidden', !this.mapOpen); }
 
   primary() {
+    if (this.lb?.editing) { this.lb.confirmEntry(); return; }
+    if (this.lbOpen) { this.openLeaderboard(false); return; }
     if (this.state === 'title') this.openSelect();
     else if (this.state === 'select') this.confirmSelect();
     else if (this.state === 'intro') this.endIntro();
     else if (this.state === 'over') this.restart();
     else if (this.paused) this.togglePause(false);
   }
+  openLeaderboard(force) {
+    this.lbOpen = force ?? !this.lbOpen;
+    if (this.lbOpen) {
+      this.lb?.renderTable($('lbModalList'));
+      $('lbModal')?.classList.remove('hidden');
+      this.audio.play('lock');
+    } else {
+      $('lbModal')?.classList.add('hidden');
+    }
+  }
+  showLbToast(text, color = '#ffd84d') {
+    const el = $('lbToast');
+    if (!el) return;
+    el.textContent = text;
+    el.style.setProperty('--tc', color);
+    el.classList.remove('hidden', 'on');
+    void el.offsetWidth;
+    el.classList.add('on');
+    clearTimeout(this._lbToastT);
+    this._lbToastT = setTimeout(() => { el.classList.remove('on'); el.classList.add('hidden'); }, 3400);
+  }
   // ---- driver select ----
   openSelect() {
-    this.paused = false; this.endTimer = null;
+    this.paused = false; this.endTimer = null; this.openLeaderboard(false); this.lb?.cancelEntry();
     this.audio.music('m_select'); this.audio.init(); this.audio.prefetchMusic(['m_battle1', 'm_battle2']);
     if (this.touch && !params.has('nofs')) { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); screen.orientation?.lock?.('landscape').catch(() => {}); }
     $('title').classList.add('hidden'); $('over').classList.add('hidden'); $('pause').classList.add('hidden'); $('hud').classList.add('hidden'); $('touch').classList.add('hidden');
@@ -592,7 +628,7 @@ class Game {
   }
   backToTitle() { if (this.state !== 'select') return; if (this.showroomDriver) this.showroomDriver.visible = false; $('select').classList.add('hidden'); $('title').classList.remove('hidden'); this.state = 'title'; this.audio.music('m_title'); }
   goToTitle() {
-    this.paused = false; this.endTimer = null; this.toggleMap(false);
+    this.paused = false; this.endTimer = null; this.toggleMap(false); this.openLeaderboard(false); this.lb?.cancelEntry();
     if (this.showroomDriver) this.showroomDriver.visible = false;
     $('pause').classList.add('hidden'); $('over').classList.add('hidden'); $('hud').classList.add('hidden'); $('touch').classList.add('hidden'); $('select').classList.add('hidden');
     $('title').classList.remove('hidden');
@@ -614,6 +650,7 @@ class Game {
   }
   start() {
     if (this.showroomDriver) this.showroomDriver.visible = false;
+    this.openLeaderboard(false); this.lb?.cancelEntry();
     this.audio.init(); $('select').classList.add('hidden'); $('introSkip').classList.add('hidden');
     if (this.touch && !params.has('nofs')) { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: 'hide' })?.catch?.(() => {}); screen.orientation?.lock?.('landscape').catch(() => {}); }
     $('title').classList.add('hidden'); $('over').classList.add('hidden'); $('pause').classList.add('hidden');
@@ -692,7 +729,7 @@ class Game {
     if (rEl) { rEl.textContent = rank; rEl.className = 'rank-' + rank; }
     const gEl = $('overGrid');
     const timeStr = `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
-    const dName = driverById(this.driverId).name;
+    const dObj = driverById(this.driverId), dName = dObj.name;
     if (gEl) {
       gEl.innerHTML = [
         ['SCORE', `${this.score}${best ? ' ★' : ''}`],
@@ -704,7 +741,18 @@ class Game {
       ].map(([k, v]) => `<div class="ostat"><span>${k}</span><b>${v}</b></div>`).join('');
     }
     $('overStats').textContent = (win ? `LAST CAR STANDING · ${dName}` : `YOUR RIDE IS SCRAP · ${dName}`) + (best ? ' · NEW BEST!' : '');
-    $('over').classList.remove('hidden'); $('touch').classList.add('hidden');
+    this.lb?.beginEntry($('overEntry'), $('overBoard'), {
+      score: this.score,
+      driver: dName,
+      color: dObj.color,
+      diff: this.diff.name,
+      kills: this.player.kills,
+      badge: win ? 'WIN' : 'W' + Math.min(this.wave + 1, this.waves.length),
+    }, (res, note) => {
+      this.audio.play(res.rank === 1 ? 'win' : 'lock');
+      this.showLbToast(note, res.rank === 1 ? '#ffd84d' : '#5ee0ff');
+    });
+    $('hud').classList.add('hidden'); $('over').classList.remove('hidden'); $('touch').classList.add('hidden');
     this.audio.play(win ? 'win' : 'lose'); if (!this.reel) this.audio.music(win ? 'm_win' : 'm_lose', { loop: false });
   }
   togglePause(force) {
@@ -715,7 +763,9 @@ class Game {
 
   setupUI() {
     $('startBtn').onclick = () => this.openSelect();
-    $('title').addEventListener('pointerup', e => { if (this.state === 'title' && this.touch && !e.target.closest('#diffSel')) this.openSelect(); });
+    if ($('lbBtn')) $('lbBtn').onclick = e => { e.stopPropagation(); this.openLeaderboard(true); };
+    if ($('lbCloseBtn')) $('lbCloseBtn').onclick = () => this.openLeaderboard(false);
+    $('title').addEventListener('pointerup', e => { if (this.state === 'title' && this.touch && !e.target.closest('#diffSel, #lbBtn')) this.openSelect(); });
     $('selGo').addEventListener('pointerup', e => { e.stopPropagation(); this.confirmSelect(); });
     $('selPrev').addEventListener('pointerup', e => { e.stopPropagation(); this.cycleDriver(-1); });
     $('selNext').addEventListener('pointerup', e => { e.stopPropagation(); this.cycleDriver(1); });
