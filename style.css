@@ -280,3 +280,78 @@ body.touch #overGrid { gap: 6px; grid-template-columns: repeat(3, minmax(84px, 1
 body.touch #overGrid > div { padding: 5px 7px; }
 body.touch #overGrid > div b, body.touch #overGrid > div strong { font-size: 16px; }
 body.touch .menuRow { gap: 8px; }
+
+/* ---------- v13: 3-letter arcade leaderboard & placement notifications ---------- */
+#lbModal { z-index: 20; gap: 12px; padding: 18px 20px; background: radial-gradient(ellipse at center, rgba(16,8,24,.9) 0%, rgba(3,4,9,.97) 100%); }
+#lbModal .logo.small { font-size: clamp(34px, 6vh, 58px); }
+#lbModal .logo.small b { font-size: clamp(40px, 7vh, 66px); }
+
+.overHead { display: flex; align-items: center; justify-content: center; gap: 18px; }
+#over { gap: 10px; padding: 14px 18px; overflow-y: auto; background: radial-gradient(ellipse at center, rgba(12,9,24,.82) 0%, rgba(3,4,9,.96) 100%); }
+#over .logo { font-size: clamp(44px, 7.5vh, 72px); }
+#over .tag { font-size: clamp(13px, 2vh, 17px); letter-spacing: 3.5px; }
+#overLayout { display: flex; align-items: flex-start; justify-content: center; gap: 20px; width: min(980px, 94vw); pointer-events: auto; }
+.overCol { display: flex; flex-direction: column; gap: 10px; flex: 1 1 0; min-width: 0; }
+#overLayout #overGrid { width: 100%; }
+
+.lbTitle { font-family: 'Russo One'; font-size: 14px; letter-spacing: 3px; color: #ffcf7a; text-shadow: 0 0 10px rgba(255,140,40,.55); border-bottom: 1px solid rgba(255,140,40,.4); padding-bottom: 4px; }
+.lbTable { width: min(680px, 92vw); display: flex; flex-direction: column; gap: 4px; pointer-events: auto; }
+.lbTable.compact { width: 100%; gap: 3px; }
+
+.lbRow { display: grid; grid-template-columns: 44px 92px 1fr auto 88px; align-items: center; gap: 10px; padding: 7px 14px; background: linear-gradient(90deg, rgba(12,16,28,.88), rgba(10,12,20,.72)); border: 1px solid rgba(255,255,255,.12); border-left: 3px solid rgba(94,224,255,.45); transform: skewX(-6deg); font-size: 16px; }
+.lbTable.compact .lbRow { grid-template-columns: 36px 76px 1fr auto 74px; gap: 8px; padding: 4px 10px; font-size: 13px; }
+.lbRow > span { transform: skewX(6deg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lbPos { font-family: 'Russo One'; color: #8ea6be; font-size: 15px; }
+.lbRow > .lbTag { overflow: visible; text-overflow: clip; font-family: 'Russo One'; letter-spacing: 2.5px; font-size: 18px; color: #fff; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); padding: 1px 6px 1px 8px; text-align: center; border-radius: 3px; text-shadow: 0 0 8px rgba(255,255,255,.35); }
+.lbTable.compact .lbTag { font-size: 14px; letter-spacing: 2px; padding: 1px 4px 1px 6px; }
+.lbDrv { font-family: 'Russo One'; font-size: 13px; letter-spacing: 1px; color: var(--dc, #ff5a6a); text-shadow: 0 0 8px color-mix(in srgb, var(--dc, #ff5a6a) 55%, transparent); }
+.lbTable.compact .lbDrv { font-size: 12px; }
+.lbMeta { font-size: 12px; letter-spacing: 1.5px; color: #8fa3b8; }
+.lbTable.compact .lbMeta { font-size: 11px; }
+.lbScore { font-family: 'Russo One'; text-align: right; color: #e8f4ff; font-size: 17px; }
+.lbTable.compact .lbScore { font-size: 14px; }
+
+.lbRow.gold { border-left-color: #ffd84d; background: linear-gradient(90deg, rgba(64,46,12,.75), rgba(16,14,22,.82)); }
+.lbRow.gold .lbPos, .lbRow.gold .lbScore { color: #ffd84d; text-shadow: 0 0 10px rgba(255,216,77,.65); }
+.lbRow.gold .lbTag { border-color: #ffd84d; color: #fff4c2; background: rgba(255,216,77,.18); }
+.lbRow.silver { border-left-color: #d6e4f2; }
+.lbRow.silver .lbPos { color: #dce8f5; }
+.lbRow.bronze { border-left-color: #ff9a52; }
+.lbRow.bronze .lbPos { color: #ff9a52; }
+.lbRow.mine { border-color: #5ee0ff; border-left: 4px solid #ffd84d; background: linear-gradient(90deg, rgba(255,150,40,.34), rgba(40,170,255,.26)); box-shadow: 0 0 18px rgba(94,224,255,.45), inset 0 0 14px rgba(255,216,77,.2); }
+.lbRow.mine .lbTag { border-color: #ffd84d; background: rgba(255,216,77,.28); color: #fff; box-shadow: 0 0 12px rgba(255,216,77,.6); }
+
+#overEntry { pointer-events: auto; background: linear-gradient(180deg, rgba(18,22,38,.92), rgba(10,12,22,.82)); border: 1px solid rgba(255,154,58,.6); border-left: 4px solid #ffd84d; padding: 12px 14px; box-shadow: 0 0 22px rgba(255,120,30,.24); }
+.lbEntryHead { font-family: 'Russo One'; font-size: 14px; letter-spacing: 2px; color: #9fdcff; text-align: center; margin-bottom: 10px; }
+.lbEntryHead.rec { color: #ffd84d; text-shadow: 0 0 12px rgba(255,216,77,.75); }
+.lbPicker { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.lbSlot { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 6px; border: 1px solid rgba(255,255,255,.18); background: rgba(0,0,0,.45); border-radius: 4px; transition: border-color .12s, box-shadow .12s; }
+.lbSlot.on { border-color: #ffd84d; box-shadow: 0 0 14px rgba(255,216,77,.55), inset 0 0 10px rgba(255,216,77,.16); }
+.lbStep { pointer-events: auto; width: 42px; height: 22px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.22); color: #cfe8ff; font-size: 11px; cursor: pointer; border-radius: 3px; line-height: 1; }
+.lbStep:hover { background: rgba(255,138,31,.35); border-color: #ff9a3a; color: #fff; }
+.lbChar { width: 42px; height: 42px; display: flex; align-items: center; justify-content: center; font-family: 'Russo One'; font-size: 28px; color: #fff; text-shadow: 0 0 12px rgba(255,216,77,.6); cursor: pointer; }
+.lbSlot.on .lbChar { color: #ffd84d; }
+.lbSave { margin-left: 8px; padding: 10px 20px !important; font-size: 17px !important; letter-spacing: 2px; }
+.lbHint { text-align: center; font-size: 12px; letter-spacing: 1px; color: #9fb2c8; margin-top: 8px; }
+.lbPlaced { font-family: 'Russo One'; font-size: 16px; letter-spacing: 2px; text-align: center; color: #5ee0ff; text-shadow: 0 0 12px rgba(94,224,255,.7); padding: 6px 4px; }
+.lbPlaced.rec { color: #ffd84d; text-shadow: 0 0 14px rgba(255,216,77,.85); }
+
+#lbToast { position: fixed; top: 22px; left: 50%; transform: translateX(-50%) skewX(-10deg); z-index: 40; padding: 10px 26px; font-family: 'Russo One'; font-size: 20px; letter-spacing: 2.5px; color: var(--tc, #ffd84d); background: linear-gradient(180deg, rgba(14,18,30,.95), rgba(8,10,18,.92)); border: 2px solid var(--tc, #ffd84d); box-shadow: 0 0 28px color-mix(in srgb, var(--tc, #ffd84d) 65%, transparent), 0 6px 22px rgba(0,0,0,.75); text-shadow: 0 0 12px color-mix(in srgb, var(--tc, #ffd84d) 75%, transparent); pointer-events: none; white-space: nowrap; }
+#lbToast.on { animation: lbToastPop 3.4s ease-out forwards; }
+@keyframes lbToastPop { 0% { opacity: 0; transform: translate(-50%, -18px) skewX(-10deg) scale(.86); } 10% { opacity: 1; transform: translate(-50%, 0) skewX(-10deg) scale(1.03); } 18% { transform: translate(-50%, 0) skewX(-10deg) scale(1); } 82% { opacity: 1; transform: translate(-50%, 0) skewX(-10deg); } 100% { opacity: 0; transform: translate(-50%, -12px) skewX(-10deg); } }
+
+@media (max-width: 820px) {
+  #overLayout { flex-direction: column; align-items: stretch; max-height: 58vh; overflow-y: auto; }
+}
+body.touch #over { gap: 6px; padding: 8px 12px; }
+body.touch #over .logo { font-size: 32px; }
+body.touch #overLayout { flex-direction: row; gap: 10px; max-height: 60vh; }
+body.touch .lbTable.compact .lbRow { padding: 2px 7px; font-size: 11px; grid-template-columns: 28px 58px 1fr auto 58px; }
+body.touch .lbTable.compact .lbTag { font-size: 11px; letter-spacing: 1.5px; }
+body.touch #overEntry { padding: 7px 9px; }
+body.touch .lbEntryHead { font-size: 11px; margin-bottom: 5px; }
+body.touch .lbChar { width: 32px; height: 28px; font-size: 20px; }
+body.touch .lbStep { width: 32px; height: 18px; font-size: 9px; }
+body.touch .lbSave { padding: 6px 12px !important; font-size: 13px !important; }
+body.touch #lbToast { top: 10px; font-size: 13px; padding: 6px 14px; }
+

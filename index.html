@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#05060a">
 <title>SCRAPYARD 9 — Car Combat</title>
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}</script>
 </head>
 <body>
@@ -92,7 +92,7 @@
   <div id="diffSel"><button class="dbtn" data-d="easy">EASY</button><button class="dbtn" data-d="normal">NORMAL</button><button class="dbtn" data-d="hard">HARD</button><button class="dbtn tw" data-d="twisted">TWISTED</button></div>
   <div id="diffDesc"></div>
   <div id="loading">Loading garage…</div>
-  <button id="startBtn" class="btn hidden"><span class="deskOnly">START ENGINE</span><span class="touchOnly">TAP TO START</span></button>
+  <div class="menuRow"><button id="startBtn" class="btn hidden"><span class="deskOnly">START ENGINE</span><span class="touchOnly">TAP TO START</span></button><button id="lbBtn" class="btn ghost small hidden">LEADERBOARD</button></div>
   <div class="controls touchOnly">
     <div><b>Left thumb</b> drag to steer, push up for gas, pull down for brake/reverse</div>
     <div><b>FIRE</b> machine gun · <b>MSL</b> homing missile · <b>special</b> your driver's weapon (recharges), mines or flamethrower</div>
@@ -108,6 +108,13 @@
   </div>
 </div>
 
+<div id="lbModal" class="screen hidden">
+  <div class="logo small"><span>LEADERBOARD</span><b>TOP 10</b></div>
+  <div class="tag">SCRAPYARD 9 // 3-LETTER ARCADE RECORDS</div>
+  <div id="lbModalList" class="lbTable"></div>
+  <div class="menuRow"><button id="lbCloseBtn" class="btn small">BACK</button></div>
+</div>
+
 <div id="pause" class="screen hidden">
   <div class="logo small"><span>PAUSED</span></div>
   <button id="resumeBtn" class="btn">RESUME</button>
@@ -118,15 +125,24 @@
 </div>
 
 <div id="over" class="screen hidden">
-  <div id="overTitle" class="logo"><span>VICTORY</span></div>
-  <div id="overRank"></div>
+  <div class="overHead"><div id="overTitle" class="logo"><span>VICTORY</span></div><div id="overRank"></div></div>
   <div id="overStats" class="tag"></div>
-  <div id="overGrid"></div>
-  <button id="restartBtn" class="btn">PLAY AGAIN</button>
-  <div class="menuRow"><button id="overDriverBtn" class="btn ghost small">CHANGE DRIVER</button><button id="overTitleBtn" class="btn ghost small">TITLE</button></div>
-  <div class="hint">Press <b>R</b> or <b>Enter</b></div>
+  <div id="overLayout">
+    <div class="overCol">
+      <div id="overGrid"></div>
+      <div id="overEntry" class="hidden"></div>
+    </div>
+    <div class="overCol">
+      <div class="lbTitle">TOP 10 LEADERBOARD</div>
+      <div id="overBoard" class="lbTable compact"></div>
+    </div>
+  </div>
+  <div class="menuRow"><button id="restartBtn" class="btn">PLAY AGAIN</button><button id="overDriverBtn" class="btn ghost small">CHANGE DRIVER</button><button id="overTitleBtn" class="btn ghost small">TITLE</button></div>
+  <div class="hint">Enter 3-letter tag to save · <b>R</b> or <b>Enter</b> to play again</div>
 </div>
 
-<script type="module" src="src/main.js?v=12"></script>
+<div id="lbToast" class="hidden"></div>
+
+<script type="module" src="src/main.js?v=13"></script>
 </body>
 </html>
