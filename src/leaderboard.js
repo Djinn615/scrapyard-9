@@ -1,21 +1,35 @@
 // Classic 3-letter arcade initials leaderboard + live rank-overtake notifications for SCRAPYARD 9.
-const KEY = 'sy9_lb_v1';
+// Users only: no seeded / bot rows. Empty Top 10 starts blank; any score > 0 qualifies while a slot is open.
+const KEY = 'sy9_lb_v2';
+const OLD_KEY = 'sy9_lb_v1';
 const TAG_KEY = 'sy9_tag';
 const MAX_ROWS = 10;
 const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
-const DEFAULT_BOARD = [
-  { tag: 'RPR', score: 5400, driver: 'REAPER',       color: '#ff3a5a', diff: 'HARD',   kills: 15, badge: 'WIN', seed: true },
-  { tag: 'JUG', score: 4650, driver: 'MARROW',       color: '#f2e8d5', diff: 'NORMAL', kills: 14, badge: 'WIN', seed: true },
-  { tag: 'WDW', score: 3900, driver: 'WIDOW',        color: '#c44dff', diff: 'NORMAL', kills: 12, badge: 'WIN', seed: true },
-  { tag: 'HSH', score: 3250, driver: 'HUSH',         color: '#9fdcff', diff: 'NORMAL', kills: 11, badge: 'WIN', seed: true },
-  { tag: 'MRC', score: 2650, driver: 'MOTHER MERCY', color: '#ffd86b', diff: 'NORMAL', kills: 9,  badge: 'W3',  seed: true },
-  { tag: 'VEX', score: 2100, driver: 'REAPER',       color: '#ff3a5a', diff: 'NORMAL', kills: 8,  badge: 'W3',  seed: true },
-  { tag: 'KIL', score: 1600, driver: 'WIDOW',        color: '#c44dff', diff: 'EASY',   kills: 7,  badge: 'WIN', seed: true },
-  { tag: 'AXE', score: 1150, driver: 'MARROW',       color: '#f2e8d5', diff: 'NORMAL', kills: 5,  badge: 'W2',  seed: true },
-  { tag: 'ASH', score: 750,  driver: 'HUSH',         color: '#9fdcff', diff: 'NORMAL', kills: 3,  badge: 'W2',  seed: true },
-  { tag: 'SCR', score: 400,  driver: 'REAPER',       color: '#ff3a5a', diff: 'EASY',   kills: 2,  badge: 'W1',  seed: true },
-];
+function isSeedRow(r) {
+  if (!r || typeof r !== 'object') return true;
+  if (r.seed) return true;
+  return false;
+}
+
+function normalizeRows(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(r => r && !isSeedRow(r) && Math.round(+r.score || 0) > 0)
+    .map(r => ({
+      tag: sanitizeTag(r.tag),
+      score: Math.max(0, Math.round(+r.score || 0)),
+      driver: String(r.driver || 'REAPER'),
+      color: String(r.color || '#ff3a5a'),
+      diff: String(r.diff || 'NORMAL'),
+      kills: Math.max(0, Math.round(+r.kills || 0)),
+      badge: String(r.badge || 'W1'),
+      seed: false,
+      id: r.id || null,
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_ROWS);
+}
 
 export function sanitizeTag(raw) {
   const s = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -37,22 +51,18 @@ export class Leaderboard {
 
   _load() {
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (Array.isArray(raw) && raw.length) {
-        return raw.slice(0, MAX_ROWS).map(r => ({
-          tag: sanitizeTag(r.tag),
-          score: Math.max(0, Math.round(+r.score || 0)),
-          driver: String(r.driver || 'REAPER'),
-          color: String(r.color || '#ff3a5a'),
-          diff: String(r.diff || 'NORMAL'),
-          kills: Math.max(0, Math.round(+r.kills || 0)),
-          badge: String(r.badge || 'W1'),
-          seed: !!r.seed,
-          id: r.id || null,
-        })).sort((a, b) => b.score - a.score);
+      const cur = localStorage.getItem(KEY);
+      if (cur) return normalizeRows(JSON.parse(cur));
+    } catch {}
+    try {
+      const legacy = localStorage.getItem(OLD_KEY);
+      if (legacy) {
+        const kept = normalizeRows(JSON.parse(legacy));
+        try { localStorage.setItem(KEY, JSON.stringify(kept)); } catch {}
+        return kept;
       }
     } catch {}
-    return DEFAULT_BOARD.map(x => ({ ...x }));
+    return [];
   }
 
   _save() {
@@ -81,12 +91,17 @@ export class Leaderboard {
     this._matchRank = r;
     const rivalTag = passedRow ? passedRow.tag : '---';
     if (r === 1) {
-      return { rank: 1, tag: rivalTag, text: `★ NEW #1 RECORD! PASSED [${rivalTag}] ★`, color: '#ffd84d', record: true };
+      return { rank: 1, tag: rivalTag, text: passedRow ? `★ NEW #1 RECORD! PASSED [${rivalTag}] ★` : '★ NEW #1 RECORD! ★', color: '#ffd84d', record: true };
+    }
+    if (!passedRow) {
+      return { rank: r, tag: rivalTag, text: `▲ ON THE BOARD — NOW #${r}!`, color: r <= 3 ? '#ffd84d' : '#5ee0ff', record: false };
     }
     return { rank: r, tag: rivalTag, text: `▲ PASSED [${rivalTag}] — NOW #${r}!`, color: r <= 3 ? '#ffd84d' : '#5ee0ff', record: false };
   }
 
-  submit(tag, { score, driver, color, diff, kills, badge }) {
+  submit(tag, { score, driver, color, diff, kills, badge, official = true }) {
+    if (official === false) return null;
+    if (!(score > 0) || this.rankFor(score) == null) return null;
     const clean = sanitizeTag(tag);
     this.lastTag = clean;
     try { localStorage.setItem(TAG_KEY, clean); } catch {}
@@ -103,8 +118,18 @@ export class Leaderboard {
 
   renderTable(container, highlightId = this._lastSavedId) {
     if (!container) return;
-    const html = this.rows.map((r, i) => {
+    const html = Array.from({ length: MAX_ROWS }, (_, i) => {
+      const r = this.rows[i];
       const n = i + 1;
+      if (!r) {
+        return `<div class="lbRow empty">
+        <span class="lbPos">#${n}</span>
+        <span class="lbTag">---</span>
+        <span class="lbDrv">---</span>
+        <span class="lbMeta"></span>
+        <span class="lbScore">---</span>
+      </div>`;
+      }
       const cls = [
         'lbRow',
         n === 1 ? 'gold' : n === 2 ? 'silver' : n === 3 ? 'bronze' : '',
@@ -127,12 +152,19 @@ export class Leaderboard {
     this.editing = false;
     if (!entryEl) { this.renderTable(tableEl, null); return; }
     const projRank = this.rankFor(runData.score);
+    const hint = document.getElementById('overHint');
     if (!projRank) {
-      entryEl.classList.add('hidden');
-      entryEl.innerHTML = '';
+      const need = this.rows.length ? this.rows[this.rows.length - 1].score + 1 : 1;
+      const miss = Math.max(0, need - Math.round(runData.score || 0));
+      entryEl.classList.remove('hidden');
+      entryEl.innerHTML = runData.score > 0
+        ? `<div class="lbEntryHead">NOT QUITE — NEED ${miss} MORE TO QUALIFY FOR THE TOP 10</div>`
+        : `<div class="lbEntryHead">GET A KILL TO QUALIFY FOR THE TOP 10</div>`;
+      if (hint) hint.textContent = 'Play again to climb the board';
       this.renderTable(tableEl, null);
       return;
     }
+    if (hint) hint.textContent = 'Tap ▲ ▼ or type 3 letters, then LOCK IN';
     this.editing = true;
     this._pending = { runData, entryEl, tableEl, onSaved, projRank };
     this._slots = this.lastTag.split('');
@@ -231,6 +263,7 @@ export class Leaderboard {
     this.editing = false;
     this._pending = null;
     const res = this.submit(tag, runData);
+    if (!res) return null;
     const note = res.rank === 1
       ? `★ [${res.tag}] CLAIMED #1 ON THE LEADERBOARD! ★`
       : `[${res.tag}] PLACED #${res.rank} ON THE LEADERBOARD!`;

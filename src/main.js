@@ -21,7 +21,7 @@ import { TouchControls } from './touch.js?v=13';
 import { TIERS, ORDER, isTouchDevice } from './quality.js?v=13';
 import * as T from './textures.js?v=13';
 import { Kit } from './kit.js?v=13';
-import { Leaderboard } from './leaderboard.js?v=13';
+import { Leaderboard } from './leaderboard.js?v=14';
 
 const params = new URLSearchParams(location.search);
 // hidden capture flags (not linked anywhere in the UI): ?seed=N makes a run reproducible, ?rec=1 lets a recorder step frames,
@@ -475,7 +475,7 @@ class Game {
   addScore(pts, label) {
     this.score += pts;
     this.hud.pop(`+${pts}${label ? ' ' + label : ''}`);
-    if (this.state === 'play' && !this.reel && this.lb) {
+    if (this.state === 'play' && !this.reel && !this.autopilot && this.lb) {
       const pass = this.lb.checkLivePass(this.score);
       if (pass) {
         this.hud.toast(pass.text, pass.color);
@@ -741,17 +741,29 @@ class Game {
       ].map(([k, v]) => `<div class="ostat"><span>${k}</span><b>${v}</b></div>`).join('');
     }
     $('overStats').textContent = (win ? `LAST CAR STANDING · ${dName}` : `YOUR RIDE IS SCRAP · ${dName}`) + (best ? ' · NEW BEST!' : '');
-    this.lb?.beginEntry($('overEntry'), $('overBoard'), {
-      score: this.score,
-      driver: dName,
-      color: dObj.color,
-      diff: this.diff.name,
-      kills: this.player.kills,
-      badge: win ? 'WIN' : 'W' + Math.min(this.wave + 1, this.waves.length),
-    }, (res, note) => {
-      this.audio.play(res.rank === 1 ? 'win' : 'lock');
-      this.showLbToast(note, res.rank === 1 ? '#ffd84d' : '#5ee0ff');
-    });
+    const official = !this.autopilot && !this.reel && !params.has('rec');
+    if (official) {
+      this.lb?.beginEntry($('overEntry'), $('overBoard'), {
+        score: this.score,
+        driver: dName,
+        color: dObj.color,
+        diff: this.diff.name,
+        kills: this.player.kills,
+        badge: win ? 'WIN' : 'W' + Math.min(this.wave + 1, this.waves.length),
+        official: true,
+      }, (res, note) => {
+        this.audio.play(res.rank === 1 ? 'win' : 'lock');
+        this.showLbToast(note, res.rank === 1 ? '#ffd84d' : '#5ee0ff');
+      });
+    } else {
+      this.lb?.cancelEntry();
+      this.lb?.renderTable($('overBoard'), null);
+      const entry = $('overEntry');
+      if (entry) {
+        entry.classList.remove('hidden');
+        entry.innerHTML = '<div class="lbEntryHead">DEMO / AUTOPILOT — SCORE NOT SAVED</div>';
+      }
+    }
     $('hud').classList.add('hidden'); $('over').classList.remove('hidden'); $('touch').classList.add('hidden');
     this.audio.play(win ? 'win' : 'lose'); if (!this.reel) this.audio.music(win ? 'm_win' : 'm_lose', { loop: false });
   }
