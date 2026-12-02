@@ -23,7 +23,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
 
 - Hidden `?autopilot=1` and `?reel=<name>` modes plus a deterministic recorder for vertical trailer and social clips (see "Capture modes" below).
 - 9:16 windows get a higher, further-back chase camera so the whole fight fits.
-- Cache-busting bumped to `?v=8`.
+- Cache-busting bumped to `?v=16`.
 
 ## What's new in v5 (asset overhaul)
 - **Real models instead of boxes.** The city now uses free CC0 packs from Kenney:
@@ -47,7 +47,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
   - Medium and low quality use Kenney's low-detail buildings downtown.
   - The whole game is about 7 MB.
 - Asset pipeline: `tools/buildkit.mjs` (gltf-transform + meshoptimizer) rebuilds `assets/models/kit-*.glb` from the downloaded packs.
-- Cache-busting is now `?v=8`.
+- Cache-busting is now `?v=16`.
 
 ## What's new in v4
 - **Five playable drivers**, each with their own car, paint, trim, stats and a recharging special weapon (☠ slot, Q / Y / touch special button):
@@ -71,7 +71,7 @@ It's last car standing: you pick one of five drivers and face 6-8 AI cars roamin
 - **Brighter parking garage** with ceiling lamps and painted lines. The scrapyard streets have crushed-car stacks, tyre piles, scrap heaps, oil and fire barrels.
 - **Fewer draw calls for phones:** shadows come from merged proxy casters only near the player, pickups are instanced, distant cars drop detail and shadows,
   and car parts are merged.
-- **Cache-busting:** every script, style and model URL ends in `?v=4`, so phones fetch the new build. Bump it in every file for the next version.
+- **Cache-busting:** every script, style and model URL ends in `?v=16`, so phones fetch the new build. Bump it in every file for the next version.
 
 ## What's new in v3
 - **Big map (560 m × 560 m, about 7x the drivable area of v2)** with six zones joined by boulevards and alleys:
