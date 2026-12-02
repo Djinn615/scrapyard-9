@@ -60,20 +60,55 @@ export class Props {
     }
     this._v = new THREE.Vector3(); this._z = new THREE.Matrix4().makeScale(0, 0, 0);
   }
-  // v5: swap the procedural prop meshes for Kenney CC0 models once the kit has loaded
-  useKit(K, lite = false) {
-    const C = K.city;
-    const spec = { crate: ['box-large', 'survival', 1.5, null], barrel: ['barrel', 'survival', 1.3, m => { m.color.setRGB(1.9, 0.42, 0.32); m.emissive = new THREE.Color(0.25, 0.02, 0); }],
-      cone: ['construction-cone', 'roads', 0.8, null], lamp: ['light-curved', 'roads', 7.2, null] };
+  // v8: swap procedural streetlamp for realistic Blender cobra-head luminaire (arch__streetlamp) and other props for Kenney kit
+  useKit(K, lite = false, cityArch = null) {
+    const C = K?.city;
+    const spec = { crate: ['box-large', 'survival', 1.5, null], barrel: ['barrel', 'survival', 1.3, m => { m.color.setRGB(1.6, 0.36, 0.24); m.emissive = new THREE.Color(0.22, 0.02, 0); }],
+      cone: ['construction-cone', 'roads', 0.8, null], lamp: ['light-curved', 'roads', 7.8, null] };
+    // Upgrade streetlamps to custom realistic Blender cobra-head luminaire if cityArch loaded
+    let archLampDone = false;
+    if (cityArch && this.mesh.lamp) {
+      const src = cityArch.children.find(c => c.name === 'arch__streetlamp');
+      if (src) {
+        src.updateMatrixWorld(true);
+        const geos = [];
+        src.traverse(o => {
+          if (o.isMesh && o.geometry) {
+            const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone());
+            g.applyMatrix4(o.matrixWorld);
+            for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+            geos.push(g);
+          }
+        });
+        if (geos.length) {
+          const im = this.mesh.lamp;
+          const geo = mergeGeometries(geos); geo.computeBoundingSphere();
+          im.geometry.dispose(); im.geometry = geo;
+          im.material = new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.56, metalness: 0.78 });
+          im.computeBoundingSphere();
+          if (this.lampHeads) {
+            this.lampHeads.geometry.dispose();
+            this.lampHeads.geometry = new THREE.BoxGeometry(0.42, 0.12, 0.86).translate(0, 8.08, -2.50);
+            this.lampHeads.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 2.0, 0.85) });
+            this.lampHeads.computeBoundingSphere();
+            this.headOff = new THREE.Vector3(0, 8.08, -2.50);
+            this.placePools();
+          }
+          archLampDone = true;
+        }
+      }
+    }
+    if (!C) return;
     for (const [type, [name, pack, h, tweak]] of Object.entries(spec)) {
-      if (lite && type === 'barrel') continue; // phones keep the cheap procedural barrel
+      if (type === 'lamp' && archLampDone) continue;
+      if (lite && type === 'barrel') continue;
       const im = this.mesh[type], M = C.find(name, pack); if (!im || !M) continue;
       const s = h / M.size.y, key = [...M.parts.keys()][0];
       const geos = C.place(name, 0, 0, 0, 0, M.size.x * s, h, M.size.z * s, '', pack).map(([g]) => { const n = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(n.attributes)) if (!['position', 'normal', 'uv'].includes(k)) n.deleteAttribute(k); return n; });
       const geo = mergeGeometries(geos); geo.computeBoundingSphere();
       const mat = C.mats['k_' + key].clone(); if (tweak) tweak(mat);
       im.geometry.dispose(); im.geometry = geo; im.material = mat; im.computeBoundingSphere();
-      if (type === 'lamp' && this.lampHeads) { // glow quad under the end of the curved arm
+      if (type === 'lamp' && this.lampHeads) {
         const cz = (M.box.min.z + M.box.max.z) / 2, arm = ((-M.box.min.z > M.box.max.z ? M.box.min.z : M.box.max.z) - cz) * s;
         this.lampHeads.geometry.dispose(); this.lampHeads.geometry = new THREE.BoxGeometry(0.45, 0.12, 0.9).translate(0, h - 0.35, arm * 0.85); this.lampHeads.computeBoundingSphere();
         this.headOff = new THREE.Vector3(0, h - 0.35, arm * 0.85); this.placePools();

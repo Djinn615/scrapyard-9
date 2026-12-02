@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import * as T from './textures.js?v=15';
+import * as T from './textures.js?v=16';
 
 const BULLET_SPEED = 170;
 
@@ -337,27 +337,28 @@ export class Pickups {
     this.cols = cols;
     const mats = {};
     const crateG = new RoundedBoxGeometry(1.4, 1.4, 1.4, 3, 0.18);
-    const beamG = new THREE.CylinderGeometry(0.9, 0.9, 9, 20, 1, true); beamG.translate(0, 4.5, 0);
+    const beamG = new THREE.CylinderGeometry(0.55, 1.05, 5.5, 20, 1, true); beamG.translate(0, 2.75, 0);
+    const beamFade = T.searchlightBeamTex();
     const ringG = new THREE.RingGeometry(1.2, 1.6, 40); ringG.rotateX(-Math.PI / 2);
     for (const k of Object.keys(cols)) {
       const icon = T.iconTexture(k);
       mats[k] = {
-        crate: new THREE.MeshStandardMaterial({ map: icon, emissiveMap: icon, emissive: 0xffffff, emissiveIntensity: 1.6, roughness: 0.35, metalness: 0.5 }),
-        beam: new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[k]).multiplyScalar(1.6), transparent: true, opacity: 0.11, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-        ring: new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[k]).multiplyScalar(2.5), transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }),
+        crate: new THREE.MeshStandardMaterial({ map: icon, emissiveMap: icon, emissive: 0xffffff, emissiveIntensity: 1.45, roughness: 0.35, metalness: 0.5 }),
+        beam: new THREE.MeshBasicMaterial({ map: beamFade, color: new THREE.Color(cols[k]).multiplyScalar(1.3), transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        ring: new THREE.MeshBasicMaterial({ color: new THREE.Color(cols[k]).multiplyScalar(2.2), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }),
       };
     }
     // beams + rings for every pickup are two instanced draws in total (phone draw-call budget)
     const N = game.world.pickupSpots.length;
-    const inst = (geo, opacity) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), N); m.frustumCulled = false; game.scene.add(m); return m; };
-    this.beams = inst(beamG, 0.045); this.rings = inst(ringG, 0.9);
+    const inst = (geo, opacity, map = null) => { const m = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ map, color: 0xffffff, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), N); m.frustumCulled = false; game.scene.add(m); return m; };
+    this.beams = inst(beamG, 0.16, beamFade); this.rings = inst(ringG, 0.85);
     this._m4 = new THREE.Matrix4(); this._s3 = new THREE.Vector3(); this._p3 = new THREE.Vector3(); this._q4 = new THREE.Quaternion();
     game.world.pickupSpots.forEach((s, i) => {
       const grp = new THREE.Group(); grp.position.set(s.x, s.y, s.z);
       const crate = new THREE.Mesh(crateG, mats[s.type].crate); crate.castShadow = false; crate.position.y = 1.4;
       grp.add(crate); game.scene.add(grp);
       const c = new THREE.Color(cols[s.type]);
-      this.beams.setColorAt(i, c.clone().multiplyScalar(1.6)); this.rings.setColorAt(i, c.clone().multiplyScalar(2.5));
+      this.beams.setColorAt(i, c.clone().multiplyScalar(1.25)); this.rings.setColorAt(i, c.clone().multiplyScalar(2.2));
       this.items.push({ ...s, grp, crate, active: true, timer: 0, phase: Math.random() * 6, idx: i });
     });
     this.beams.instanceColor.needsUpdate = this.rings.instanceColor.needsUpdate = true;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { HALF, ZONES } from './world.js?v=15';
+import { HALF, ZONES } from './world.js?v=16';
 
 const $ = id => document.getElementById(id);
 
@@ -389,7 +389,7 @@ export class HUD {
     this.drawDots(ctx, 1.9, k);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.textAlign = 'center'; ctx.font = '700 30px "Russo One"';
-    for (const Z of ZONES) { ctx.fillStyle = Z.col; ctx.globalAlpha = 0.85; ctx.fillText(Z.name, S / 2 - Z.lx * k, S / 2 - Z.lz * k + (Z.name === 'PLAZA' ? 64 : 0)); }
+    for (const Z of ZONES) { ctx.fillStyle = Z.col; ctx.globalAlpha = 0.85; ctx.fillText(Z.name, S / 2 - Z.lx * k, S / 2 - Z.lz * k + (Z.name === 'THE PIT' ? 54 : 0)); }
     ctx.globalAlpha = 1; ctx.font = '600 22px Rajdhani'; ctx.fillStyle = '#cfe8ff'; ctx.textAlign = 'left';
     ctx.fillText('▲ YOU   ■ blue = bridges/decks   ■ orange = ramps   ◆ purple = SKYFALL super weapon   (N / tap to close)', 18, S - 18);
   }

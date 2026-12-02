@@ -90,7 +90,7 @@ export class Audio {
     const later = ['amb_city', 'amb_scrap', 'amb_free']; // ambience beds stream in after the core set
     const get = async n => {
       try {
-        const r = await fetch(`assets/audio/${n}.mp3?v=15`); if (!r.ok) return;
+        const r = await fetch(`assets/audio/${n}.mp3?v=16`); if (!r.ok) return;
         const ab = await r.arrayBuffer(); const c = this.ctx; if (!c) return;
         this.buf[n] = await new Promise((res, rej) => { const pr = c.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); });
       } catch (e) { /* keep the synth fallback */ }
@@ -166,7 +166,7 @@ export class Audio {
     // v7: only take Opus when the browser is sure ('probably'); Safari answers 'maybe'/'' and gets the MP3
     const ext = (() => { try { return new window.Audio().canPlayType('audio/ogg; codecs=opus') === 'probably' ? 'ogg' : 'mp3'; } catch (e) { return 'mp3'; } })();
     M.loading[name] = (async () => {
-      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=15`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
+      const get = async e => { const r = await fetch(`assets/music/${name}.${e}?v=16`); if (!r.ok) throw 0; const ab = await r.arrayBuffer(); return await new Promise((res, rej) => { const pr = this.ctx.decodeAudioData(ab, res, rej); if (pr && pr.then) pr.then(res, rej); }); };
       try { M.buf[name] = await get(ext); } catch (e) { try { M.buf[name] = await get('mp3'); } catch (e2) { return; } }
       const w = M.want; if (w && w.name === name && !(M.cur && M.cur.name === name)) this._musIn(name, w.loop, w.fade);
     })();

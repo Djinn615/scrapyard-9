@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import * as T from './textures.js?v=15';
-import { CLASSES } from './classes.js?v=15';
+import * as T from './textures.js?v=16';
+import { CLASSES } from './classes.js?v=16';
 
 export const STATS = {
   player: { hp: 180, accel: 30, max: 34, turboMax: 50, grip: 7.5, turn: 2.5, mgDmg: 4.2, mgRate: 0.07, mass: 1.2, radius: 1.5, missileDmg: 40, missileRate: 0.55 },

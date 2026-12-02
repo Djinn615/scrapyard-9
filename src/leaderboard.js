@@ -1,8 +1,8 @@
 // Classic 3-letter arcade initials leaderboard + live rank-overtake notifications for SCRAPYARD 9.
 // Users only: no seeded / bot rows. Empty Top 10 starts blank; any score > 0 qualifies while a slot is open.
 // When configured, qualification and the displayed Top 10 use the shared online board; localStorage is the offline fallback.
-import { driverById } from './drivers.js?v=15';
-import { isConfigured, fetchTop10, postScore } from './netboard.js?v=15';
+import { driverById } from './drivers.js?v=16';
+import { isConfigured, fetchTop10, postScore } from './netboard.js?v=16';
 
 const KEY = 'sy9_lb_v2';
 const OLD_KEY = 'sy9_lb_v1';

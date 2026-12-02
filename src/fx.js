@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import * as T from './textures.js?v=15';
+import * as T from './textures.js?v=16';
 
 const VERT = `
 attribute float size; attribute vec4 pcolor; attribute float prot;
@@ -184,7 +184,7 @@ export class FX {
     for (let i = 0; i < 8 * s * this.q; i++) this.spawnDebris(p, 14 * s, 0.25 + Math.random() * 0.5 * s);
     if (this.partTypes && Math.random() < 0.6 * s) this.spawnPart(p, null, 12 * s);
     const ring = this.rings.find(r => r.t >= r.max) || this.rings[0];
-    ring.m.position.set(p.x, Math.max(0.15, this.world.floorAt(p.x, p.z, p.y + 0.5) + 0.15), p.z); ring.t = 0; ring.max = 0.45; ring.s = 7 * s; ring.m.visible = true;
+    ring.m.position.set(p.x, this.world.floorAt(p.x, p.z, p.y + 0.5) + 0.15, p.z); ring.t = 0; ring.max = 0.45; ring.s = 7 * s; ring.m.visible = true;
     this.flash(new THREE.Vector3(p.x, p.y + 2, p.z), 32 * s, 0xff7a2a, 0.5);
     this.decal(p, 6 * s);
     if (camPos) this.shake = Math.max(this.shake, Math.min(1.2, 30 * s / (camPos.distanceTo(p) + 8)));

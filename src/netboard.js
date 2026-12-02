@@ -1,6 +1,6 @@
 // Plain fetch client for the Supabase PostgREST leaderboard. No SDK, no build step.
 // New-style sb_publishable_ keys are sent as the `apikey` header only (not as a Bearer JWT).
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=15';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js?v=16';
 
 export const SCORE_CAP = 100000;
 export const FETCH_TIMEOUT_MS = 2500;

@@ -7,21 +7,21 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { World, ZONE_MOODS } from './world.js?v=15';
-import { FX } from './fx.js?v=15';
-import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, buildHushModel, buildMarrowModel, buildJuggernautModel, STATS } from './cars.js?v=15';
-import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=15';
-import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=15';
-import { Weapons, Pickups } from './weapons.js?v=15';
-import { Props } from './props.js?v=15';
-import { HUD } from './hud.js?v=15';
-import { Audio } from './audio.js?v=15';
-import { Input } from './input.js?v=15';
-import { TouchControls } from './touch.js?v=15';
-import { TIERS, ORDER, isTouchDevice } from './quality.js?v=15';
-import * as T from './textures.js?v=15';
-import { Kit } from './kit.js?v=15';
-import { Leaderboard } from './leaderboard.js?v=15';
+import { World, ZONE_MOODS } from './world.js?v=16';
+import { FX } from './fx.js?v=16';
+import { Car, buildPlayerModel, buildEnemyModel, buildDriverModel, buildMercyModel, buildWidowModel, buildHushModel, buildMarrowModel, buildJuggernautModel, STATS } from './cars.js?v=16';
+import { DRIVERS, GOONS, BOSS, driverById } from './drivers.js?v=16';
+import { CLASSES, DRIVER_CLASS, GOON_CLASS, applyClass } from './classes.js?v=16';
+import { Weapons, Pickups } from './weapons.js?v=16';
+import { Props } from './props.js?v=16';
+import { HUD } from './hud.js?v=16';
+import { Audio } from './audio.js?v=16';
+import { Input } from './input.js?v=16';
+import { TouchControls } from './touch.js?v=16';
+import { TIERS, ORDER, isTouchDevice } from './quality.js?v=16';
+import * as T from './textures.js?v=16';
+import { Kit } from './kit.js?v=16';
+import { Leaderboard } from './leaderboard.js?v=16';
 
 const params = new URLSearchParams(location.search);
 // hidden capture flags (not linked anywhere in the UI): ?seed=N makes a run reproducible, ?rec=1 lets a recorder step frames,
@@ -43,18 +43,18 @@ const DORDER = ['easy', 'normal', 'hard', 'twisted'];
 // intro flyover keyframes: camera c, look-at l, zone banner
 const INTRO_SEG = 1.35;
 const INTRO = [
-  { c: [0, 190, -330], l: [0, 0, 0], zone: 'SCRAPYARD 9', sub: '560 M OF CITY · SIX ZONES' },
-  { c: [-120, 70, 20], l: [-160, 0, 160], zone: 'DOWNTOWN', sub: 'BLOCKS · ALLEYS · ROOFTOPS' },
-  { c: [60, 55, 120], l: [170, 0, 200], zone: 'SCRAPYARD', sub: 'CONTAINER MAZE' },
-  { c: [70, 40, -90], l: [170, 8, -150], zone: 'FREEWAY', sub: 'OVERPASS · GAP JUMP' },
-  { c: [-70, 38, -110], l: [-160, 6, -155], zone: 'PARKING GARAGE', sub: 'THREE LEVELS' },
-  { c: [-90, 22, 30], l: [-160, 2, 0], zone: 'TUNNEL', sub: '' },
-  { c: [-60, 40, 0], l: [-99, 0, 60], zone: 'HUNT OR BE HUNTED', sub: 'LAST CAR STANDING WINS' },
+  { c: [0, 118, -210], l: [0, 0, 0], zone: 'SCRAPYARD 9', sub: 'WAR-TORN METROPOLIS · SIX ZONES' },
+  { c: [-62, 34, 18], l: [-92, 6, 98], zone: 'DOWNTOWN', sub: 'BOMBED AVENUES · RUINS' },
+  { c: [42, 34, 62], l: [96, 6, 94], zone: 'SCRAPYARD', sub: 'FOUNDRY · GANTRY CRANE' },
+  { c: [48, 28, -46], l: [94, 7, -86], zone: 'FREEWAY', sub: 'COLLAPSED OVERPASS · JUMP' },
+  { c: [-48, 28, -56], l: [-102, 7, -104], zone: 'PARKING GARAGE', sub: 'THREE LEVELS · KILL DECK' },
+  { c: [-42, 16, 22], l: [-96, 2, 0], zone: 'TUNNEL', sub: 'UNDERPASS BORE' },
+  { c: [-48, 26, 8], l: [-86, 1, 56], zone: 'HUNT OR BE HUNTED', sub: 'LAST CAR STANDING WINS' },
   { c: [0, 0, 0], l: [0, 0, 0] },
 ];
 
 const VignetteShader = {
-  uniforms: { tDiffuse: { value: null }, amount: { value: 0.38 }, aberr: { value: 0.0 }, sat: { value: 1.08 } },
+  uniforms: { tDiffuse: { value: null }, amount: { value: 0.42 }, aberr: { value: 0.0 }, sat: { value: 1.02 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float amount; uniform float aberr; uniform float sat; varying vec2 vUv;
     void main(){ vec2 d = vUv-0.5; float r = dot(d,d);
@@ -62,7 +62,7 @@ const VignetteShader = {
       vec3 c = vec3(texture2D(tDiffuse, vUv+off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv-off).b);
       float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(lum), c, sat);
-      c = mix(c, c * c * (3.0 - 2.0 * c), 0.14);
+      c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
       c *= 1.0 - amount * smoothstep(0.14, 0.62, r);
       gl_FragColor = vec4(max(c, 0.0), 1.0); }`,
 };
@@ -85,22 +85,22 @@ class Game {
     r.setPixelRatio(this.pixelRatio);
     r.setSize(this.vw, this.vh);
     r.shadowMap.enabled = this.tier.shadows; r.shadowMap.type = this.tier.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.24;
+    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.28;
     r.outputColorSpace = THREE.SRGBColorSpace; r.info.autoReset = false;
 
     const scene = this.scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x382c46, 0.0032);
-    this.baseFogDensity = 0.0032;
+    scene.fog = new THREE.FogExp2(0x181d25, 0.0038);
+    this.baseFogDensity = 0.0038;
     this.camera = new THREE.PerspectiveCamera(68, this.vw / this.vh, 0.45, 950);
-    this.camera.position.set(0, 12, -100);
+    this.camera.position.set(0, 12, -90);
     this.buildSky();
     const pmrem = new THREE.PMREMGenerator(r);
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), this.sky.material));
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: 0x1b1720 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: 0x121418 }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = -2; envScene.add(floor);
-    for (const [x, z, c] of [[30, 10, 0xff2a8a], [-25, -30, 0x2ae8ff], [10, -35, 0xffffff], [-35, 20, 0xffa858], [5, 40, 0xffd090], [40, -20, 0x7c5eff]]) {
-      const pnl = new THREE.Mesh(new THREE.PlaneGeometry(14, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.8), side: THREE.DoubleSide }));
+    for (const [x, z, c] of [[30, 10, 0xff9840], [-25, -30, 0x8aa8cc], [10, -35, 0xd8e2f0], [-35, 20, 0xffb058], [5, 40, 0x9ab0c8], [40, -20, 0xd87030]]) {
+      const pnl = new THREE.Mesh(new THREE.PlaneGeometry(14, 4), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(1.5), side: THREE.DoubleSide }));
       pnl.position.set(x, 8, z); pnl.lookAt(0, 0, 0); envScene.add(pnl);
     }
     scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 200).texture;
@@ -110,7 +110,7 @@ class Game {
     this.glowTex = T.radial('rgba(255,255,255,0.9)', 'rgba(255,255,255,0)');
 
     this.world = new World(scene);
-    for (const [x, y, z] of this.world.garageLights || []) { const l = new THREE.PointLight(0xfff0d8, 35, 38, 1.5); l.position.set(x, y, z); scene.add(l); this.accents.push(l); }
+    for (const [x, y, z] of this.world.garageLights || []) { const l = new THREE.PointLight(0xffe8c8, 34, 34, 1.5); l.position.set(x, y, z); scene.add(l); this.accents.push(l); }
     this.fx = new FX(scene, this.world);
     this.weapons = new Weapons(this);
     this.pickups = new Pickups(this);
@@ -140,7 +140,7 @@ class Game {
     this.setupUI();
     this.camLook = new THREE.Vector3(); this.camHeading = 0; this.camDriftX = 0;
     this._v = new THREE.Vector3(); this._v2 = new THREE.Vector3(); this._v3 = new THREE.Vector3();
-    this._fogTarget = new THREE.Color(0x382c46); this._skyTarget = new THREE.Color(0x7888d4); this._gndTarget = new THREE.Color(0x352a30);
+    this._fogTarget = new THREE.Color(0x181d25); this._skyTarget = new THREE.Color(0x66788e); this._gndTarget = new THREE.Color(0x221e1b);
     this.load();
   }
 
@@ -149,8 +149,8 @@ class Game {
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: {
-        sunDir: { value: new THREE.Vector3(-0.55, 0.32, 0.8).normalize() },
-        moonDir: { value: new THREE.Vector3(0.42, 0.38, -0.82).normalize() },
+        sunDir: { value: new THREE.Vector3(-0.55, 0.36, 0.76).normalize() },
+        moonDir: { value: new THREE.Vector3(0.42, 0.42, -0.80).normalize() },
         uTime: { value: 0 },
       },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
@@ -168,44 +168,34 @@ class Game {
         }
         void main(){
           vec3 d = normalize(vDir); float h = d.y;
-          vec3 top = vec3(0.024, 0.036, 0.105);
-          vec3 mid = vec3(0.18, 0.11, 0.25);
-          vec3 hor = vec3(0.38, 0.19, 0.29);
-          vec3 low = vec3(0.09, 0.07, 0.11);
+          vec3 top = vec3(0.018, 0.026, 0.045);
+          vec3 mid = vec3(0.068, 0.082, 0.112);
+          vec3 hor = vec3(0.145, 0.132, 0.130);
+          vec3 low = vec3(0.055, 0.052, 0.058);
           vec3 c = mix(low, hor, smoothstep(-0.08, 0.02, h));
-          c = mix(c, mid, smoothstep(0.01, 0.20, h));
-          c = mix(c, top, smoothstep(0.18, 0.58, h));
-          // Dying dusk glow + distant burning city smog along horizon
+          c = mix(c, mid, smoothstep(0.01, 0.22, h));
+          c = mix(c, top, smoothstep(0.20, 0.62, h));
           float s = max(dot(d, sunDir), 0.0);
-          float band = exp(-abs(h - 0.04) * 8.5);
-          c += vec3(0.78, 0.30, 0.18) * pow(s, 2.8) * band * 0.62;
-          c += vec3(0.95, 0.44, 0.20) * pow(s, 10.0) * 0.24 + vec3(1.3, 0.78, 0.45) * pow(s, 280.0) * 0.85;
-          // Subtle warm fire-smog pockets along industrial horizon (east/southeast)
-          float fireDir = smoothstep(-0.1, 0.9, dot(normalize(vec2(d.x, d.z)), normalize(vec2(0.72, 0.68))));
-          float fireHaze = exp(-abs(h - 0.02) * 14.0) * fireDir;
-          c += vec3(0.55, 0.16, 0.06) * fireHaze * (0.45 + 0.12 * sin(uTime * 1.4 + d.z * 6.0));
-          // Brooding apocalyptic storm clouds projected onto upper sky plane
-          float cloudVis = smoothstep(0.02, 0.22, h);
-          vec2 cuv = d.xz / (max(h, 0.04) + 0.28) * 1.55 + vec2(uTime * 0.008, -uTime * 0.004);
+          float band = exp(-abs(h - 0.03) * 9.5);
+          c += vec3(0.38, 0.24, 0.16) * pow(s, 3.2) * band * 0.45;
+          float fireDir = smoothstep(-0.15, 0.9, dot(normalize(vec2(d.x, d.z)), normalize(vec2(0.76, 0.65))));
+          float fireHaze = exp(-abs(h - 0.02) * 13.0) * fireDir;
+          c += vec3(0.46, 0.17, 0.06) * fireHaze * (0.48 + 0.10 * sin(uTime * 1.4 + d.z * 5.0));
+          float cloudVis = smoothstep(0.01, 0.20, h);
+          vec2 cuv = d.xz / (max(h, 0.04) + 0.28) * 1.65 + vec2(uTime * 0.008, -uTime * 0.004);
           float cl = fbm(cuv);
-          float cl2 = fbm(cuv * 2.1 - vec2(uTime * 0.012, 3.4));
-          float cloudMask = smoothstep(0.38, 0.78, cl * 0.75 + cl2 * 0.35) * cloudVis;
-          // Dark storm cloud bellies backlit by magenta/orange city neon & dusk glow
-          vec3 cloudDark = vec3(0.045, 0.042, 0.075);
-          vec3 cloudLit = mix(vec3(0.32, 0.14, 0.28), vec3(0.68, 0.28, 0.20), pow(s, 1.8));
-          float rim = smoothstep(0.35, 0.72, cl2) * (0.45 + 0.55 * (1.0 - smoothstep(0.05, 0.45, h)));
-          vec3 cloudCol = mix(cloudDark, cloudLit, rim);
-          c = mix(c, cloudCol, cloudMask * 0.82);
-          // Pale haunting moon + atmospheric corona breaking through clouds
+          float cl2 = fbm(cuv * 2.15 - vec2(uTime * 0.012, 3.4));
+          float cloudMask = smoothstep(0.32, 0.78, cl * 0.75 + cl2 * 0.35) * cloudVis;
+          vec3 cloudDark = vec3(0.028, 0.034, 0.048);
+          vec3 cloudLit = mix(vec3(0.14, 0.16, 0.21), vec3(0.34, 0.20, 0.14), fireDir * 0.65);
+          float rim = smoothstep(0.36, 0.74, cl2) * (0.45 + 0.55 * (1.0 - smoothstep(0.05, 0.48, h)));
+          c = mix(c, mix(cloudDark, cloudLit, rim), cloudMask * 0.88);
           float md = max(dot(d, moonDir), 0.0);
           float moonDisc = smoothstep(0.9988, 0.9994, md);
-          float moonHalo = pow(md, 48.0) * 0.34 + pow(md, 14.0) * 0.10;
-          float mCrater = 0.86 + 0.14 * vnoise(d.xy * 110.0);
-          c += vec3(0.75, 0.82, 0.98) * moonHalo * (1.0 - cloudMask * 0.45);
-          c = mix(c, vec3(1.15, 1.18, 1.28) * mCrater, moonDisc * (1.0 - cloudMask * 0.55));
-          // Stars peeking through clear breaks in the upper storm deck
-          float star = step(0.9984, fract(sin(dot(floor(d * 420.0), vec3(12.9898, 78.233, 45.164))) * 43758.5453));
-          c += vec3(0.88, 0.88, 1.0) * star * smoothstep(0.20, 0.55, h) * (1.0 - cloudMask * 0.85) * 0.75;
+          float moonHalo = pow(md, 44.0) * 0.36 + pow(md, 12.0) * 0.11;
+          float mCrater = 0.85 + 0.15 * vnoise(d.xy * 110.0);
+          c += vec3(0.68, 0.78, 0.92) * moonHalo * (1.0 - cloudMask * 0.42);
+          c = mix(c, vec3(1.12, 1.16, 1.24) * mCrater, moonDisc * (1.0 - cloudMask * 0.52));
           gl_FragColor = vec4(c, 1.0);
         }`,
     });
@@ -213,31 +203,27 @@ class Game {
   }
   buildLights() {
     const s = this.scene;
-    s.add(this.hemi = new THREE.HemisphereLight(0x7888d4, 0x352a30, 0.95));
-    const sun = this.sun = new THREE.DirectionalLight(0xffbd8a, 3.6);
-    this.sunDir = new THREE.Vector3(-0.55, 0.44, 0.8).normalize();
+    s.add(this.hemi = new THREE.HemisphereLight(0x66788e, 0x221e1b, 0.98));
+    const sun = this.sun = new THREE.DirectionalLight(0xdce6f5, 3.1);
+    this.sunDir = new THREE.Vector3(-0.55, 0.46, 0.76).normalize();
     this.sunOffset = this.sunDir.clone().multiplyScalar(120);
-    // Light-space orthogonal basis for texel-aligned shadow snapping (eliminates 4m shadow jumps)
     this.sunRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), this.sunDir).normalize();
     this.sunUp = new THREE.Vector3().crossVectors(this.sunDir, this.sunRight).normalize();
     sun.castShadow = true;
     sun.shadow.mapSize.set(this.tier.shadowSize, this.tier.shadowSize);
     const c = sun.shadow.camera; c.left = -60; c.right = 60; c.top = 60; c.bottom = -60; c.near = 10; c.far = 300;
-    c.layers.enableAll(); // sees the world's layer-1 shadow casters as well as cars/props
+    c.layers.enableAll();
     sun.shadow.bias = -0.00035; sun.shadow.normalBias = 0.035;
     s.add(sun); s.add(sun.target);
-    // Cool grazing rim fill (adds silhouette separation without flattening shadow depth)
-    const fill = this.fill = new THREE.DirectionalLight(0x6b82e8, 0.58); fill.position.set(70, 28, -45); s.add(fill);
-    // neon accent lights around the plaza (high quality only; repurposed as showroom hero lights on driver select)
+    const fill = this.fill = new THREE.DirectionalLight(0xd8884a, 0.58); fill.position.set(70, 28, -45); s.add(fill);
     this.accents = [];
-    this.plazaAccentSpecs = [[18, 6, 0, 0xff2a8a, 65, 42], [-18, 6, 0, 0x2ae8ff, 65, 42]];
+    this.plazaAccentSpecs = [[10, 1.5, 8, 0xff7828, 72, 42], [-10, 1.5, -8, 0xff5a1e, 72, 42]];
     this.plazaLights = [];
     for (const [x, y, z, col, inten, dist] of this.plazaAccentSpecs) {
       const l = new THREE.PointLight(col, inten, dist, 1.55); l.position.set(x, y, z); s.add(l); this.accents.push(l); this.plazaLights.push(l);
     }
-    // two roaming dynamic lights that snap to the nearest streetlamps, scrapyard fires, or tunnel strips (high tier only)
     this.lampLights = [];
-    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffc27a, 42, 26, 1.55); l.position.set(0, -50, 0); s.add(l); this.accents.push(l); this.lampLights.push(l); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffb464, 46, 28, 1.5); l.position.set(0, -50, 0); s.add(l); this.accents.push(l); this.lampLights.push(l); }
   }
   updateSunShadow(focus) {
     const sc = this.sun.shadow.camera;
@@ -328,17 +314,17 @@ class Game {
     const get = f => new Promise(res => loader.load(f, g => res(g.scene), undefined, e => { console.warn('model load failed', f, e); res(null); }));
     const debrisNames = ['debris-door', 'debris-bumper', 'debris-plate-a', 'debris-spoiler-a', 'debris-tire'];
     // v5: Kenney CC0 kits (city/props + cars) bundled into two GLBs; CarConcept roadster (CC BY 4.0) for REAPER
-    const [cityScene, carsScene, wreckScene, roadster, mercyV2, widowV2, hushV2, marrowV2, juggV2, driversScene, mapPropsScene] = await Promise.all([
-      get('assets/models/kit-city.glb?v=15'), get('assets/models/kit-cars.glb?v=15'), get('assets/models/kit-wrecks.glb?v=15'),
-      get('assets/models/roadster.glb?v=15'), get('assets/models/mother-mercy-v2.glb?v=15'), get('assets/models/widow-v2.glb?v=15'),
-      get('assets/models/hush-v2.glb?v=15'), get('assets/models/marrow-v2.glb?v=15'), get('assets/models/juggernaut-v2.glb?v=15'),
-      get('assets/models/drivers-showroom.glb?v=15'), get('assets/models/map-props.glb?v=15'),
+    const [cityScene, carsScene, wreckScene, roadster, mercyV2, widowV2, hushV2, marrowV2, juggV2, driversScene, mapPropsScene, cityArchScene] = await Promise.all([
+      get('assets/models/kit-city.glb?v=16'), get('assets/models/kit-cars.glb?v=16'), get('assets/models/kit-wrecks.glb?v=16'),
+      get('assets/models/roadster.glb?v=16'), get('assets/models/mother-mercy-v2.glb?v=16'), get('assets/models/widow-v2.glb?v=16'),
+      get('assets/models/hush-v2.glb?v=16'), get('assets/models/marrow-v2.glb?v=16'), get('assets/models/juggernaut-v2.glb?v=16'),
+      get('assets/models/drivers-showroom.glb?v=16'), get('assets/models/map-props.glb?v=16'), get('assets/models/city-arch.glb?v=16'),
     ]);
     let K = null;
     try { if (cityScene && carsScene) K = { city: new Kit(cityScene), cars: new Kit(wreckScene || carsScene, { car: { mul: 0.3, sat: 0.22 } }) }; } catch (e) { console.warn('kit failed', e); }
     this.kit = K;
-    this.world.dress(K, { lite: this.tierName !== 'high', mapProps: mapPropsScene });
-    if (K) this.props.useKit(K, this.tierName !== 'high');
+    this.world.dress(K, { lite: this.tierName !== 'high', mapProps: mapPropsScene, cityArch: cityArchScene });
+    if (K || cityArchScene) this.props.useKit(K, this.tierName !== 'high', cityArchScene);
     this.roadsterTpl = roadster;
     this.carTpls = { roadster };
     this.mercyTpl = mercyV2; this.widowTpl = widowV2;
@@ -390,7 +376,7 @@ class Game {
     this.lb?.refreshRemote()?.then(() => this.lb?.paintStatus());
     this.renderer.compile(this.scene, this.camera);
     if (params.has('reel')) {
-      try { const m = await import('./reels.js?v=15'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
+      try { const m = await import('./reels.js?v=16'); this.reel = m.makeReel(params.get('reel'), this); this.reel?.begin(); } catch (e) { console.warn('reel failed', e); }
     } else if (params.has('autostart')) this.start();
     window.__ready = true;
   }
@@ -477,7 +463,7 @@ class Game {
   addScore(pts, label) {
     this.score += pts;
     this.hud.pop(`+${pts}${label ? ' ' + label : ''}`);
-    if (this.state === 'play' && !this.reel && !this.autopilot && this.lb) {
+    if (this.state === 'play' && !this.reel && this.lb) {
       const pass = this.lb.checkLivePass(this.score);
       if (pass) {
         this.hud.toast(pass.text, pass.color);
@@ -869,9 +855,9 @@ class Game {
   updateCamera(dt) {
     const p = this.player, cam = this.camera;
     if (this.camOverride && this.camOverride(cam, dt)) return;
-    if (this.state === 'title') { // slow high orbit over the whole city
+    if (this.state === 'title') { // slow dramatic orbit over the 340m war-torn city
       const a = this.clockT * 0.05;
-      cam.position.set(Math.sin(a) * 230, 115, Math.cos(a) * 230); this.camLook.set(0, 0, 0); cam.lookAt(this.camLook); return;
+      cam.position.set(Math.sin(a) * 145, 72, Math.cos(a) * 145); this.camLook.set(0, 2, 0); cam.lookAt(this.camLook); return;
     }
     if (this.state === 'select') { // showroom orbit framing both car and standing driver cleanly clear of left UI card
       this.selAngle = (this.selAngle || 0) + dt * 0.28;
